@@ -4,7 +4,7 @@
 Standalone HAOS app exposing physical audio CDs as seekable virtual WAV files through a stock Music Assistant filesystem source. No MA patches, custom MA image, HAOS host modifications or permanent audio extraction. MusicBrainz metadata, Cover Art Archive, playlist and disc lifecycle synchronisation. Transport not yet selected.
 
 ## Current milestone
-Compare cdparanoia CLI, libcdio, libcdio-paranoia, GStreamer cdparanoiasrc and cdiocddasrc. Keep reading interface independent of filesystem transport.
+Production prototype: Fast (direct libcdio, 8-sector reads) and Balanced (GStreamer cdparanoiasrc fragment mode 2). Damaged-disc tests deferred at user's request. Keep benchmark app separate. First prove virtual WAV byte-range reading and transport interoperability; retain stock MA.
 
 ## Hardware and baseline
 HAOS 18.4 amd64; Slimtype eBAU108 USB drive, previously /dev/sr0 and /dev/sg1. Prior prototype: TOC 2.86 s, single sector 8.53 s, with -Z 6.95 s, first PCM 8.57–11.4 s under differing conditions. Preserve MA_CD_Provider separately.
@@ -50,3 +50,6 @@ Direct six 750-sector windows complete, repeat matches, no reported errors; time
 
 ## 0.2.1 clean-disc baseline
 All 15 extractions completed and hashes matched within each of three 750-sector windows. Direct six times 2.315/2.555/2.372/2.342/2.196/2.196 s (mean 2.3293 s). GStreamer fragment 2.584/2.810/2.591 s (init 1.013 s); overlap 8.050/7.282/6.822 s (init 4.660 s); verify+overlap 8.078/7.267/6.800 s (init 8.955 s). Higher modes deliver almost entire window immediately following first sample, consistent with internal buffering. Ten-second effective throughput exceeds realtime in all modes but sustained throughput remains untested for higher modes. No new release needed: repeat 0.2.1 with naturally scratched or known problematic disc, preferably damage near first three track midpoints. Agreement does not establish absolute accuracy; no damaged-media benefit established yet.
+
+## Production scope decision
+User requested proceeding with Fast and Balanced without waiting for damaged media. Fast default, Balanced selectable. Secure/Maximum deferred. No claims of damaged-disc recovery. No permanent audio files. First prototype will expose read-only virtual WAVs and test transport compatibility before claiming MA integration; metadata, disc-change detection and scheduling/cache refinements follow. Preserve benchmark 0.2.1.
