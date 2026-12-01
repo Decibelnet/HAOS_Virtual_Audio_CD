@@ -68,3 +68,6 @@ User reported Balanced mode first; all cache and virtual WAV self-tests PASS. Fo
 
 ## Virtual Audio CD 0.1.1 Fast cache validation
 All tests PASS; same PCM hash and cache counters as Balanced. Application-cache miss 11.052 ms (drive cache likely warm), hit 0.115 ms. 0.1.2 adds a single speculative worker with 150-sector horizon (2 seconds), 8-sector work groups, foreground supersession and track-boundary clipping. Hardware self-test checks sequential cached audio, seek and bound. Not a full priority scheduler; in-flight optical calls cannot be preempted. No network service yet. Hardware validation pending.
+
+## Virtual Audio CD 0.1.2 Fast read-ahead validation
+User reported all RAM cache, virtual WAV and background read-ahead self-tests PASS. PCM SHA256 unchanged. Application-cache miss 12.479 ms, repeat 0.177 ms; prefetched 32-sector request 0.424 ms. Worker processed 158 sectors, peak cached PCM 409248 bytes, seek and track-boundary test PASS. Synthetic single-disc test; not a measurement of end-to-end playback or concurrent foreground priority under load. Next repeat same version with Balanced mode, then evaluate filesystem transport and scheduler integration. No new version needed for Balanced validation.
