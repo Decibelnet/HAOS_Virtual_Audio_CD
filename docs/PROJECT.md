@@ -80,3 +80,6 @@ User confirmed WebDAV source available in installed MA. Selected WebDAV. Prototy
 
 ## Virtual Audio CD 0.1.3 initial startup
 User confirmed successful startup in Balanced mode: WebDAV ready port 8765, /cd/, 16 tracks. This validates server startup only; network discovery, HTTP range reads and MA playback not yet tested. Next obtain Supervisor app slug/hostname, test internal connectivity and configure stock MA WebDAV source. Leave host port unmapped and disc unchanged.
+
+## Virtual Audio CD 0.1.3 Music Assistant discovery
+User confirmed all 16 tracks appear in Browse after configuring stock MA WebDAV source using proposed internal URL http://5ec651ff-virtual-audio-cd:8765/cd/. Balanced mode running; no LAN port mapping requested. Directory discovery successful; actual playback, seeking and transitions remain untested. Next play Track 01 through MA and observe time to audible output, continuity and logs. Keep disc unchanged and do not update software yet.
