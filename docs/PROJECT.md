@@ -14,3 +14,6 @@ First prove container build, device access and library/plugin discovery. Then co
 
 ## Status
 0.1.0 is a diagnostic scaffold only; no performance comparison or virtual filesystem yet. Hardware validation pending.
+
+## 0.1.0 hardware validation
+User reported all ten checks PASS: both device nodes opened read-only, libcdio.so.19, libcdio_cdda.so.2, libcdio_paranoia.so.2, cdparanoia CLI, both GStreamer CD sources, appsink and Python GStreamer 1.26.2. 0.1.1 adds a direct libcdio TOC and read/seek smoke test; pending hardware validation. Hashes are raw backend bytes, not yet normalised across backends.
