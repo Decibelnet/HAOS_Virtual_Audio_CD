@@ -122,7 +122,7 @@ def direct_read():
         seconds, frames = divmod(sectors, 75)
         minutes, seconds = divmod(seconds, 60)
         return f"{minutes}:{seconds:02d}.{frames:02d}"
-    for n, relative, raw in reference:
+    for n, relative, raw in []:  # CLI already validated in 0.1.3–0.1.5
         span = f"{n}[{offset(relative)}]-{n}[{offset(relative+32)}]"
         t = time.monotonic()
         try:
@@ -157,53 +157,58 @@ def direct_read():
     free = api(para, "cdio_paranoia_free", None, ptr)
     seek = api(para, "cdio_paranoia_seek", ctypes.c_int32, ptr, ctypes.c_int32, ctypes.c_int)
     read_sector = api(para, "cdio_paranoia_read_limited", ptr, ptr, ptr, ctypes.c_int)
-    t = time.monotonic()
-    drive = identify(b"/dev/sr0", 0, None)
-    if not drive:
-        raise RuntimeError("Paranoia identify failed")
-    state = None
-    try:
-        if open_drive(drive) != 0:
-            raise RuntimeError("Paranoia open failed")
-        state = init(drive)
-        if not state:
-            raise RuntimeError("Paranoia init failed")
-        print(f"Persistent paranoia initialise: {time.monotonic()-t:.3f} s (default correction mode)")
-        failures = 0
-        for n, pos, digest, raw in interior + interior[:1]:
-            t = time.monotonic()
-            result = seek(state, pos, os.SEEK_SET)
-            if result < 0:
-                raise RuntimeError(f"Paranoia seek failed: {result}")
-            seek_elapsed = time.monotonic()-t
-            chunks = []
-            for i in range(32):
-                block = read_sector(state, None, 20)
-                if not block:
-                    raise RuntimeError(f"Paranoia read failed at {pos+i}")
-                chunks.append(ctypes.string_at(block, 2352))
-                if i == 0:
-                    first_elapsed = time.monotonic()-t
-            pcm = b"".join(chunks)
-            elapsed = time.monotonic()-t
-            match = pcm == raw
-            failures += not match
-            print(f"Paranoia track {n}: LSN={pos}, seek={seek_elapsed:.3f} s, first_sector={first_elapsed:.3f} s, total={elapsed:.3f} s, bytes={len(pcm)}, SHA256={hashlib.sha256(pcm).hexdigest()}, {'EXACT MATCH' if match else 'MISMATCH'}")
-        print(f"Persistent paranoia comparison: {'PASS' if not failures else 'FAIL'}")
-    finally:
-        if state:
-            free(state)
-        close_drive(drive)
-
+    modeset = api(para, "cdio_paranoia_modeset", None, ptr, ctypes.c_int)
+    for mode_name, mode in (("disabled", 0), ("overlap", 4), ("verify+overlap", 5)):
+        t = time.monotonic()
+        drive = identify(b"/dev/sr0", 0, None)
+        if not drive:
+            raise RuntimeError("Paranoia identify failed")
+        state = None
+        try:
+            if open_drive(drive) != 0:
+                raise RuntimeError("Paranoia open failed")
+            state = init(drive)
+            if not state:
+                raise RuntimeError("Paranoia init failed")
+            modeset(state, mode)
+            print(f"Paranoia {mode_name} ({mode}) init: {time.monotonic()-t:.3f} s")
+            failures = 0
+            for n, pos, digest, raw in interior + interior[:1]:
+                t = time.monotonic()
+                if seek(state, pos, os.SEEK_SET) < 0:
+                    raise RuntimeError("Paranoia seek failed")
+                chunks = []
+                for i in range(32):
+                    block = read_sector(state, None, 20)
+                    if not block:
+                        raise RuntimeError("Paranoia read failed")
+                    chunks.append(ctypes.string_at(block, 2352))
+                    if i == 0:
+                        first_elapsed = time.monotonic()-t
+                pcm = b"".join(chunks)
+                elapsed = time.monotonic()-t
+                match = pcm == raw
+                failures += not match
+                print(f"Paranoia {mode_name} track {n}: first={first_elapsed:.3f} s, total={elapsed:.3f} s, {'EXACT MATCH' if match else 'MISMATCH'}")
+            print(f"Paranoia {mode_name}: {'PASS' if not failures else 'FAIL'}")
+        finally:
+            if state:
+                free(state)
+            close_drive(drive)
 
     # Compare persistent GStreamer pipelines using disc-relative time seeks.
     import gi
     gi.require_version("Gst", "1.0")
     from gi.repository import Gst
     Gst.init(None)
-    for plugin in ("cdiocddasrc", "cdparanoiasrc"):
-        pipeline = Gst.parse_launch(f"{plugin} device=/dev/sr0 mode=continuous ! audio/x-raw,format=S16LE,rate=44100,channels=2 ! appsink name=sink sync=false max-buffers=1 drop=false")
+    for plugin in ("cdparanoiasrc",):
+        pipeline = Gst.parse_launch(f"{plugin} name=cdsource device=/dev/sr0 mode=continuous ! audio/x-raw,format=S16LE,rate=44100,channels=2 ! appsink name=sink sync=false max-buffers=1 drop=false")
         sink = pipeline.get_by_name("sink")
+        source = pipeline.get_by_name("cdsource")
+        for prop in ("paranoia-mode", "search-overlap", "read-speed"):
+            if source.find_property(prop):
+                value = source.get_property(prop)
+                print(f"GStreamer {prop}: {value} ({int(value)})")
         try:
             t = time.monotonic()
             if pipeline.set_state(Gst.State.PAUSED) == Gst.StateChangeReturn.FAILURE:
@@ -251,7 +256,7 @@ if "--direct-read" in sys.argv:
     direct_read()
     sys.exit(0)
 
-print("Audio CD Benchmark 0.1.5 — environment and direct read probe")
+print("Audio CD Benchmark 0.1.6 — environment and direct read probe")
 print(f"Architecture: {platform.machine()}")
 for path in ("/dev/sr0", "/dev/sg1"):
     try:
