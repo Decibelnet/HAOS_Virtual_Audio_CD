@@ -1,4 +1,4 @@
-"""Read-only environment diagnostic; does not read CD audio."""
+"""Read-only CD diagnostic and sequential throughput benchmark."""
 import ctypes
 import ctypes.util
 import os
@@ -114,149 +114,58 @@ def direct_read():
                 print("Cross-track byte comparison: PASS")
                 break
         print("Direct libcdio smoke test: PASS")
-        reference = [(n, pos-next(s for t,s,e in tracks if t == n), raw) for n,pos,digest,raw in interior]
-        # Explicit track-relative span; request one extra sector to accommodate endpoint conventions.
+
+        # Read identical contiguous ranges with different request sizes.
+        # Rotate the order across disjoint windows to reduce cache bias.
+        import statistics
+        sizes = (8, 16, 32, 64, 128)
+        window = 3840  # 51.2 seconds of audio per run
+        n, s, e = max(tracks, key=lambda track: track[2]-track[1])
+        if e-s < window*3+150:
+            raise RuntimeError("No sufficiently long audio track for throughput test")
+        results = {size: [] for size in sizes}
+        for trial, base in enumerate((s+75, s+75+window, s+75+2*window)):
+            expected = None
+            order = sizes[trial:]+sizes[:trial]
+            for size in order:
+                digest = hashlib.sha256()
+                timings = []
+                total_bytes = 0
+                print(f"Throughput trial {trial+1}: track={n}, LSN={base}, block={size}", flush=True)
+                wall_start = time.monotonic()
+                for pos in range(base, base+window, size):
+                    count = min(size, base+window-pos)
+                    buf = ctypes.create_string_buffer(count*2352)
+                    ctypes.memset(buf, 0xA5, len(buf))
+                    t = time.monotonic()
+                    rc = read(handle, buf, pos, count)
+                    timings.append(time.monotonic()-t)
+                    if rc != 0 or buf.raw == b"\xa5"*len(buf):
+                        raise RuntimeError(f"Throughput read failed: size={size}, LSN={pos}, rc={rc}")
+                    digest.update(buf.raw)
+                    total_bytes += len(buf)
+                elapsed = time.monotonic()-wall_start
+                checksum = digest.hexdigest()
+                if expected is None:
+                    expected = checksum
+                elif checksum != expected:
+                    raise RuntimeError(f"Throughput PCM mismatch for block size {size}")
+                speed = total_bytes / elapsed / 176400
+                results[size].append(speed)
+                ordered = sorted(timings)
+                p95 = ordered[math.ceil(.95*len(ordered))-1]
+                print(f"  PASS bytes={total_bytes}, wall={elapsed:.3f} s, speed={speed:.2f}x, median_read={statistics.median(timings)*1000:.1f} ms, p95={p95*1000:.1f} ms, max={max(timings)*1000:.1f} ms, SHA256={checksum}")
+        for size, speeds in results.items():
+            print(f"Block {size}: median={statistics.median(speeds):.2f}x, min={min(speeds):.2f}x, max={max(speeds):.2f}x")
+        print("Sequential throughput comparison: PASS")
     finally:
         close(handle)
-    def offset(sectors):
-        seconds, frames = divmod(sectors, 75)
-        minutes, seconds = divmod(seconds, 60)
-        return f"{minutes}:{seconds:02d}.{frames:02d}"
-    for n, relative, raw in []:  # CLI already validated in 0.1.3–0.1.5
-        span = f"{n}[{offset(relative)}]-{n}[{offset(relative+32)}]"
-        t = time.monotonic()
-        try:
-            result = subprocess.run(["cdparanoia", "-r", "-d", "/dev/sr0", span, "-"], capture_output=True, timeout=25)
-        except subprocess.TimeoutExpired:
-            print(f"CLI comparison track {n}: TIMEOUT")
-            continue
-        elapsed = time.monotonic()-t
-        print(f"CLI comparison track {n}: span={span}, elapsed={elapsed:.3f} s, bytes={len(result.stdout)}, exit={result.returncode}")
-        if result.returncode or len(result.stdout) not in (32*2352, 33*2352):
-            print(result.stderr.decode(errors="replace")[-2000:])
-            print("CLI comparison: INCONCLUSIVE (unexpected result)")
-            continue
-        pcm = result.stdout[:len(raw)]
-        swapped = bytearray(raw)
-        swapped[0::2], swapped[1::2] = raw[1::2], raw[0::2]
-        print(f"CLI PCM SHA256={hashlib.sha256(pcm).hexdigest()}")
-        print(f"PCM comparison: {'EXACT little-endian match' if pcm == raw else 'MATCH after 16-bit byte swap' if pcm == swapped else 'MISMATCH'}")
-
-
-    # Persistent paranoia session, after direct and CLI handles have closed.
-    cdda = ctypes.CDLL(ctypes.util.find_library("cdio_cdda"))
-    para = ctypes.CDLL(ctypes.util.find_library("cdio_paranoia"))
-    def api(lib, name, result, *args):
-        f = getattr(lib, name)
-        f.restype, f.argtypes = result, args
-        return f
-    identify = api(cdda, "cdio_cddap_identify", ptr, ctypes.c_char_p, ctypes.c_int, ptr)
-    open_drive = api(cdda, "cdio_cddap_open", ctypes.c_int, ptr)
-    close_drive = api(cdda, "cdio_cddap_close", ctypes.c_int, ptr)
-    init = api(para, "cdio_paranoia_init", ptr, ptr)
-    free = api(para, "cdio_paranoia_free", None, ptr)
-    seek = api(para, "cdio_paranoia_seek", ctypes.c_int32, ptr, ctypes.c_int32, ctypes.c_int)
-    read_sector = api(para, "cdio_paranoia_read_limited", ptr, ptr, ptr, ctypes.c_int)
-    modeset = api(para, "cdio_paranoia_modeset", None, ptr, ctypes.c_int)
-    for mode_name, mode in (("fragment", 2),):
-        t = time.monotonic()
-        drive = identify(b"/dev/sr0", 0, None)
-        if not drive:
-            raise RuntimeError("Paranoia identify failed")
-        state = None
-        try:
-            if open_drive(drive) != 0:
-                raise RuntimeError("Paranoia open failed")
-            state = init(drive)
-            if not state:
-                raise RuntimeError("Paranoia init failed")
-            modeset(state, mode)
-            print(f"Paranoia {mode_name} ({mode}) init: {time.monotonic()-t:.3f} s")
-            failures = 0
-            for n, pos, digest, raw in interior + interior[:1]:
-                t = time.monotonic()
-                if seek(state, pos, os.SEEK_SET) < 0:
-                    raise RuntimeError("Paranoia seek failed")
-                chunks = []
-                for i in range(32):
-                    block = read_sector(state, None, 20)
-                    if not block:
-                        raise RuntimeError("Paranoia read failed")
-                    chunks.append(ctypes.string_at(block, 2352))
-                    if i == 0:
-                        first_elapsed = time.monotonic()-t
-                pcm = b"".join(chunks)
-                elapsed = time.monotonic()-t
-                match = pcm == raw
-                failures += not match
-                print(f"Paranoia {mode_name} track {n}: first={first_elapsed:.3f} s, total={elapsed:.3f} s, {'EXACT MATCH' if match else 'MISMATCH'}")
-            print(f"Paranoia {mode_name}: {'PASS' if not failures else 'FAIL'}")
-        finally:
-            if state:
-                free(state)
-            close_drive(drive)
-
-    # Compare persistent GStreamer pipelines using disc-relative time seeks.
-    import gi
-    gi.require_version("Gst", "1.0")
-    from gi.repository import Gst
-    Gst.init(None)
-    for plugin in ("cdparanoiasrc",):
-        pipeline = Gst.parse_launch(f"{plugin} name=cdsource device=/dev/sr0 mode=continuous ! audio/x-raw,format=S16LE,rate=44100,channels=2 ! appsink name=sink sync=false max-buffers=1 drop=false")
-        sink = pipeline.get_by_name("sink")
-        source = pipeline.get_by_name("cdsource")
-        for prop in ("paranoia-mode", "search-overlap", "read-speed", "cache-size"):
-            if source.find_property(prop):
-                value = source.get_property(prop)
-                print(f"GStreamer {prop}: {value} ({int(value)})")
-        try:
-            t = time.monotonic()
-            if pipeline.set_state(Gst.State.PAUSED) == Gst.StateChangeReturn.FAILURE:
-                raise RuntimeError("Pipeline state change failed")
-            status, state, pending = pipeline.get_state(25*Gst.SECOND)
-            if state != Gst.State.PAUSED:
-                raise RuntimeError(f"Pipeline preroll failed: {status}")
-            print(f"{plugin} initialisation including preroll: {time.monotonic()-t:.3f} s")
-            failures = 0
-            for n, pos, digest, raw in interior + interior[:1]:
-                relative = pos-tracks[0][1]
-                # Round up fractional nanoseconds to avoid conversion to preceding sector.
-                target = (relative*Gst.SECOND + 74)//75
-                t = time.monotonic()
-                if not pipeline.seek_simple(Gst.Format.TIME, Gst.SeekFlags.FLUSH | Gst.SeekFlags.ACCURATE, target):
-                    raise RuntimeError("Time seek rejected")
-                pipeline.set_state(Gst.State.PLAYING)
-                chunks = bytearray()
-                first_elapsed = None
-                first_pts = None
-                while len(chunks) < len(raw):
-                    sample = sink.emit("try-pull-sample", 20*Gst.SECOND)
-                    if sample is None:
-                        raise RuntimeError("Sample timeout or EOS")
-                    buf = sample.get_buffer()
-                    if first_elapsed is None:
-                        first_elapsed = time.monotonic()-t
-                        first_pts = buf.pts
-                    chunks.extend(buf.extract_dup(0, buf.get_size()))
-                elapsed = time.monotonic()-t
-                pcm = bytes(chunks[:len(raw)])
-                match = pcm == raw
-                failures += not match
-                print(f"{plugin} track {n}: LSN={pos}, target_ns={target}, first_pts={first_pts}, first={first_elapsed:.3f} s, total={elapsed:.3f} s, bytes={len(pcm)}, SHA256={hashlib.sha256(pcm).hexdigest()}, {'EXACT MATCH' if match else 'MISMATCH'}")
-            print(f"{plugin} comparison: {'PASS' if not failures else 'FAIL'}")
-        except Exception as exc:
-            print(f"{plugin} comparison: FAIL ({exc})")
-            message = pipeline.get_bus().pop_filtered(Gst.MessageType.ERROR)
-            if message:
-                print(message.parse_error())
-        finally:
-            pipeline.set_state(Gst.State.NULL)
 
 if "--direct-read" in sys.argv:
     direct_read()
     sys.exit(0)
 
-print("Audio CD Benchmark 0.1.7 — environment and direct read probe")
+print("Audio CD Benchmark 0.1.8 — environment and direct read probe")
 print(f"Architecture: {platform.machine()}")
 for path in ("/dev/sr0", "/dev/sg1"):
     try:
@@ -290,7 +199,7 @@ try:
 except Exception as exc:
     print(f"Python GStreamer bindings: FAIL ({exc})")
 try:
-    subprocess.run([sys.executable, __file__, "--direct-read"], timeout=360, check=True)
+    subprocess.run([sys.executable, __file__, "--direct-read"], timeout=900, check=True)
 except (subprocess.SubprocessError, OSError) as exc:
     print(f"Direct libcdio smoke test: FAIL ({exc})")
 print("Probe complete. Audio read into RAM only; no audio files saved. Stop the app when finished.")
