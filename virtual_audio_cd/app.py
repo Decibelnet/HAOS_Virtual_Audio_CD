@@ -340,7 +340,7 @@ def main():
         options=json.load(f)
     mode=options.get("reading_mode","fast")
     device="/dev/sr0"
-    print(f"Virtual Audio CD 0.1.3 — mode={mode}")
+    print(f"Virtual Audio CD 0.1.4 — mode={mode}")
     drive=Drive(device)
     tracks=drive.tracks
     reader=drive
