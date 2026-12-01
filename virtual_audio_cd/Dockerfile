@@ -1,5 +1,5 @@
 FROM debian:13-slim
 RUN apt-get update && apt-get install -y --no-install-recommends libcdio19 python3 python3-gi gir1.2-gstreamer-1.0 gir1.2-gst-plugins-base-1.0 gstreamer1.0-plugins-base gstreamer1.0-plugins-ugly && rm -rf /var/lib/apt/lists/*
-COPY app.py /app/app.py
+COPY app.py webdav.py /app/
 ENV PYTHONUNBUFFERED=1
 CMD ["python3", "/app/app.py"]
