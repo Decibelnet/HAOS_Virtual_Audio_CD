@@ -107,6 +107,89 @@ class Balanced:
     def close(self):
         self.pipeline.set_state(self.Gst.State.NULL)
 
+class CachedReader:
+    """Bounded sector LRU; single session, serialised access, no disk writes."""
+    def __init__(self, reader, capacity_bytes):
+        from collections import OrderedDict
+        from threading import RLock
+        self.reader=reader
+        self.capacity=capacity_bytes//SECTOR
+        if self.capacity<8:
+            raise ValueError("Cache too small")
+        self.cache=OrderedDict()
+        self.lock=RLock()
+        self.hits=self.misses=self.evictions=self.backend_calls=0
+        self.peak=0
+    def sectors(self,pos,count):
+        if pos<0 or count<0:
+            raise ValueError("Invalid sector range")
+        out=bytearray()
+        with self.lock:
+            end=pos+count
+            while pos<end:
+                if pos in self.cache:
+                    self.hits+=1
+                    out.extend(self.cache[pos])
+                    self.cache.move_to_end(pos)
+                    pos+=1
+                    continue
+                k=1
+                while k<8 and pos+k<end and pos+k not in self.cache:
+                    k+=1
+                data=self.reader.sectors(pos,k)
+                if len(data)!=k*SECTOR:
+                    raise OSError("Short backend read")
+                self.backend_calls+=1
+                self.misses+=k
+                for i in range(k):
+                    while len(self.cache)>=self.capacity:
+                        self.cache.popitem(last=False)
+                        self.evictions+=1
+                    self.cache[pos+i]=data[i*SECTOR:(i+1)*SECTOR]
+                self.peak=max(self.peak,len(self.cache))
+                out.extend(data)
+                pos+=k
+            return bytes(out)
+    def close(self):
+        with self.lock:
+            self.cache.clear()
+            self.reader.close()
+
+def cache_test(reader,tracks,capacity_bytes):
+    n,start,end=tracks[0]
+    if end-start<64:
+        raise RuntimeError("Need a track of at least 64 sectors")
+    pos=start+(end-start-32)//2
+    expected=reader.sectors(pos,32)
+    # Small separate cache forces eviction without reading megabytes.
+    small=CachedReader(reader,16*SECTOR)
+    assert small.sectors(pos,16)==expected[:16*SECTOR]
+    calls=small.backend_calls
+    assert small.sectors(pos+3,8)==expected[3*SECTOR:11*SECTOR]
+    assert small.backend_calls==calls
+    assert small.sectors(pos+16,16)==expected[16*SECTOR:]
+    assert len(small.cache)==16 and small.evictions==16
+    calls=small.backend_calls
+    assert small.sectors(pos,8)==expected[:8*SECTOR]
+    assert small.backend_calls>calls and small.peak==16
+    print(f"Cache eviction test: PASS; peak={small.peak*SECTOR} bytes; evictions={small.evictions}")
+    cache=CachedReader(reader,capacity_bytes)
+    t=time.monotonic()
+    assert cache.sectors(pos,32)==expected
+    cold=time.monotonic()-t
+    calls=cache.backend_calls
+    t=time.monotonic()
+    assert cache.sectors(pos,32)==expected
+    warm=time.monotonic()-t
+    assert cache.backend_calls==calls
+    assert cache.sectors(pos+3,8)==expected[3*SECTOR:11*SECTOR]
+    assert cache.backend_calls==calls
+    print(f"Cache repeat test: PASS; cold={cold*1000:.3f} ms; warm={warm*1000:.3f} ms; no backend calls on cache hits")
+    self_test(cache,tracks)
+    assert cache.peak<=cache.capacity
+    print(f"Cache statistics: capacity={cache.capacity*SECTOR}, peak={cache.peak*SECTOR}, hits={cache.hits}, misses={cache.misses}, backend_calls={cache.backend_calls}, evictions={cache.evictions}")
+    print("RAM cache self-test: PASS")
+
 class VirtualWav:
     def __init__(self, reader, start, end):
         self.reader,self.start=reader,start
@@ -155,7 +238,7 @@ def main():
         options=json.load(f)
     mode=options.get("reading_mode","fast")
     device="/dev/sr0"
-    print(f"Virtual Audio CD 0.1.0 — mode={mode}")
+    print(f"Virtual Audio CD 0.1.1 — mode={mode}")
     drive=Drive(device)
     tracks=drive.tracks
     reader=drive
@@ -165,7 +248,10 @@ def main():
             reader=Balanced(device,tracks[0][1])
         elif mode!="fast":
             raise ValueError("Invalid reading mode")
-        self_test(reader,tracks)
+        capacity_mib=int(options.get("cache_size_mib",32))
+        if not 1<=capacity_mib<=128:
+            raise ValueError("Cache size must be 1–128 MiB")
+        cache_test(reader,tracks,capacity_mib*1024*1024)
     finally:
         reader.close()
     print("Hardware validation complete. No audio saved; no network service yet.")
