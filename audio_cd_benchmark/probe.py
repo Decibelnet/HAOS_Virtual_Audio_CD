@@ -21,6 +21,8 @@ def check(label, command):
 import sys
 import time
 import hashlib
+import struct
+import math
 
 def direct_read():
     lib = ctypes.CDLL(ctypes.util.find_library("cdio"))
@@ -63,6 +65,7 @@ def direct_read():
             raise RuntimeError("First audio track too short for test")
         def sample(label, pos, count):
             buf = ctypes.create_string_buffer(count*2352)
+            ctypes.memset(buf, 0xA5, len(buf))
             t = time.monotonic()
             rc = read(handle, buf, pos, count)
             elapsed = time.monotonic()-t
@@ -70,16 +73,46 @@ def direct_read():
                 raise RuntimeError(f"{label}: read returned {rc}")
             digest = hashlib.sha256(buf.raw).hexdigest()
             print(f"{label}: PASS LSN={pos}, bytes={len(buf.raw)}, elapsed={elapsed:.3f} s, SHA256={digest}")
-            return digest
+            raw = buf.raw
+            if raw == b"\xa5" * len(raw):
+                raise RuntimeError("Read did not change sentinel buffer")
+            values = struct.unpack("<" + "h" * (len(raw)//2), raw)
+            print(f"  zero_bytes={raw.count(0)}/{len(raw)}, unique_bytes={len(set(raw))}, peak_LE={max(map(abs, values))}, rms_LE={math.sqrt(sum(v*v for v in values)/len(values)):.1f}")
+            return digest, raw
         h1 = sample("First sector", start, 1)
         h2 = sample("Repeat sector", start, 1)
-        if h1 != h2:
+        if h1[0] != h2[0]:
             raise RuntimeError("Repeated sector mismatch")
         sample("Sequential block", start+1, 32)
         sample("Forward seek", end-32, 32)
         h3 = sample("Backward seek", start, 1)
-        if h3 != h1:
+        if h3[0] != h1[0]:
             raise RuntimeError("Backward seek mismatch")
+        interior = []
+        for n, s, e in tracks[:3]:
+            if e-s >= 96:
+                pos = s+(e-s)//2
+                digest, raw = sample(f"Track {n} interior", pos, 32)
+                interior.append((n, pos, digest, raw))
+        if not interior:
+            raise RuntimeError("No suitable interior test positions")
+        n, pos, digest, raw = interior[0]
+        if sample("Interior repeat after seek", pos, 32)[0] != digest:
+            raise RuntimeError("Interior repeat mismatch")
+        if len(interior) > 1 and len({item[2] for item in interior}) == 1:
+            raise RuntimeError("All interior blocks identical; audio validity unconfirmed")
+        if all(not any(item[3]) for item in interior):
+            raise RuntimeError("All interior blocks silent; audio validity unconfirmed")
+        for left, right in zip(tracks, tracks[1:]):
+            if left[2] == right[1] and left[2]-left[1] >= 16 and right[2]-right[1] >= 16:
+                boundary = right[1]
+                combined = sample("Cross-track block", boundary-16, 32)[1]
+                a = sample("Boundary left", boundary-16, 16)[1]
+                b = sample("Boundary right", boundary, 16)[1]
+                if combined != a+b:
+                    raise RuntimeError("Cross-track byte mismatch")
+                print("Cross-track byte comparison: PASS")
+                break
         print("Direct libcdio smoke test: PASS")
     finally:
         close(handle)
@@ -88,7 +121,7 @@ if "--direct-read" in sys.argv:
     direct_read()
     sys.exit(0)
 
-print("Audio CD Benchmark 0.1.1 — environment and direct read probe")
+print("Audio CD Benchmark 0.1.2 — environment and direct read probe")
 print(f"Architecture: {platform.machine()}")
 for path in ("/dev/sr0", "/dev/sg1"):
     try:
