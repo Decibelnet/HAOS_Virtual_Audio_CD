@@ -125,3 +125,6 @@ Fast, 32 MiB, scheduler=batched, 128-sector forward windows with existing eight-
 
 ## Virtual Audio CD 0.1.7 Music Assistant playback validation
 User reports perfect playback after repeating automatic transition test with batched scheduler, Fast mode and 32 MiB cache. Progress bars approximately two seconds ahead, improved from prior ~20s discrepancy. Automatic transition and audible playback pass by user observation; matching debug logs not yet inspected, exact gap and timing cause unverified. Recommend retaining batched scheduler for further regression testing, including Balanced mode and natural unseeked transition, before changing default or proceeding to metadata. No code changes.
+
+## Virtual Audio CD 0.1.7 Balanced playback regression
+With Balanced mode and batched scheduler, user reports significant ~500ms pauses every 2.5s near end of Track 01, progress bars ~12s ahead of audible audio. Fast with same scheduler previously glitch-free with ~2s discrepancy. Balanced automatic transition outcome not explicitly reported. Hypothesis: GStreamer noncontiguous repositioning overhead; not yet measured under batched concurrent workload. Next run existing concurrent diagnostic in Balanced mode, 32 MiB, batched scheduler, integrity_test false, compare with Fast baseline. No code changes; retain Fast as preferred playback mode pending investigation.
