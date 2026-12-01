@@ -53,3 +53,6 @@ All 15 extractions completed and hashes matched within each of three 750-sector 
 
 ## Production scope decision
 User requested proceeding with Fast and Balanced without waiting for damaged media. Fast default, Balanced selectable. Secure/Maximum deferred. No claims of damaged-disc recovery. No permanent audio files. First prototype will expose read-only virtual WAVs and test transport compatibility before claiming MA integration; metadata, disc-change detection and scheduling/cache refinements follow. Preserve benchmark 0.2.1.
+
+## Virtual Audio CD 0.1.0
+Separate virtual_audio_cd app created, with Fast default and Balanced configuration, direct 8-sector reads, persistent GStreamer fragment pipeline, virtual RIFF/WAV headers and arbitrary byte-range reads. Startup self-test prints track sizes and checks first-track interior repeats, unaligned slices, header/data boundary and EOF. No filesystem transport, cache, disc-change detection or MA integration yet. Install with benchmark stopped; validate Fast first, then Balanced separately. Hardware and build validation pending. No audio written to disk.
