@@ -35,3 +35,6 @@ All five backends matched PCM. Direct mean 0.211 s; GStreamer cdiocddasrc 0.244 
 
 ## 0.1.6 hardware results
 All modes exact PCM matches. Direct mode 0 first three totals 4.071/3.636/3.400 s; mode 4 8.163/7.272/6.728 s; mode 5 8.189/7.268/6.783 s. GStreamer reports fragment (2), search overlap -1, read speed -1; totals 0.645/0.584/0.543 s. Mode flags alone may not explain differences in libraries/drive setup. 0.1.7 isolates direct fragment mode and logs GStreamer cache size. User agreed selectable extraction correction is a production requirement; actual modes/default pending damaged disc and throughput tests. Adaptive recovery only for detectable errors, not a guarantee of verified audio.
+
+## 0.1.7 hardware results
+All PCM exact matches. Direct fragment 4.071/3.606/3.371 s, return 4.040 s; GStreamer fragment 0.645/0.584/0.543 s, return 0.670 s; cache-size -1. Same nominal flag did not resolve discrepancy; underlying implementations and drive setup may differ. Direct libcdio remains provisional fast backend; GStreamer fragment is a candidate for balanced mode, not yet verified on damaged media. 0.1.8 tests sustained direct reading of three 3840-sector windows using 8/16/32/64/128-sector requests, rotated order, PCM hashes and latency percentiles. Cache state not controlled; no audio persisted. Hardware validation pending.
