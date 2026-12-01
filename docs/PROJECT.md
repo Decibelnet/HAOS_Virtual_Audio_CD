@@ -44,3 +44,6 @@ First window 3840 sectors: 8/16/32-sector reads 3.81/3.83/3.83x, identical SHA25
 
 ## 0.1.9 hardware results
 52-sector (122304-byte) transfers exact match; 53/56/64 rejected immediately rc=-1; all recovery checks passed. Nine 3840-sector runs all matched within each window, 81,285,120 bytes total. Median speeds 8/16/32 sectors: 3.93/3.97/3.92x; worst p95 27.8/55.6/111.2 ms. Provisional physical block default 8 sectors; avoid hard-coding hardware maximum. 0.2.0 compares two direct 8-sector-block passes and GStreamer modes 2/4/5 over up to three ten-second interior windows. Clean baseline first, then naturally damaged media; hashes establish agreement not ground truth, cache state uncontrolled, damage may not occur in sampled windows. Hardware validation pending.
+
+## 0.2.0 clean baseline
+Direct six 750-sector windows complete, repeat matches, no reported errors; times 2.315/2.556, 2.342/2.342, 2.225/2.225 s. GStreamer fragment three complete matching windows 2.555/2.809/2.593 s, init 1.014 s. Modes 4 and 5 init 4.661/8.911 s but first sample wait expired at 5 s; inconclusive, not evidence of extraction failure. 0.2.1 treats five-second polling timeouts as waiting unless EOS/error, retains 90-second per-window deadline and 900-second subprocess limit, logs progress and reason. Repeat same clean disc before damaged media. Hardware validation pending.
