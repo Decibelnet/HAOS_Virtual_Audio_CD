@@ -10,7 +10,7 @@ import hashlib
 DAV="{DAV:}"
 ET.register_namespace("D","DAV:")
 
-def serve(files, port=8765):
+def make_server(files, port=8765, host="0.0.0.0"):
     stamp=formatdate(time.time(),usegmt=True)
     session=str(time.time_ns())
     class Handler(BaseHTTPRequestHandler):
@@ -151,6 +151,9 @@ def serve(files, port=8765):
         daemon_threads=False
         block_on_close=True
         allow_reuse_address=True
-    with Server(("0.0.0.0",port),Handler) as httpd:
+    return Server((host,port),Handler)
+
+def serve(files, port=8765):
+    with make_server(files,port) as httpd:
         print(f"WebDAV ready: port={port}, path=/cd/, tracks={len(files)}",flush=True)
         httpd.serve_forever()
