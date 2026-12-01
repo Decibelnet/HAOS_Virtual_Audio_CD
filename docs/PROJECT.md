@@ -32,3 +32,6 @@ Persistent libcdio-paranoia initialisation 2.531 s; first three 32-sector reads 
 
 ## 0.1.5 results
 All five backends matched PCM. Direct mean 0.211 s; GStreamer cdiocddasrc 0.244 s (init incl preroll 7.003 s); cdparanoiasrc 0.591 s (init 0.885 s); persistent libcdio-paranoia 7.399 s; CLI 7.685 s. Correction modes and cache state not normalised. Fixed malformed version tag before successful build. 0.1.6 compares explicit direct paranoia modes 0, 4, 5 and logs installed GStreamer settings. No final backend decision yet.
+
+## 0.1.6 hardware results
+All modes exact PCM matches. Direct mode 0 first three totals 4.071/3.636/3.400 s; mode 4 8.163/7.272/6.728 s; mode 5 8.189/7.268/6.783 s. GStreamer reports fragment (2), search overlap -1, read speed -1; totals 0.645/0.584/0.543 s. Mode flags alone may not explain differences in libraries/drive setup. 0.1.7 isolates direct fragment mode and logs GStreamer cache size. User agreed selectable extraction correction is a production requirement; actual modes/default pending damaged disc and throughput tests. Adaptive recovery only for detectable errors, not a guarantee of verified audio.
