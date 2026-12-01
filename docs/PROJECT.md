@@ -71,3 +71,6 @@ All tests PASS; same PCM hash and cache counters as Balanced. Application-cache 
 
 ## Virtual Audio CD 0.1.2 Fast read-ahead validation
 User reported all RAM cache, virtual WAV and background read-ahead self-tests PASS. PCM SHA256 unchanged. Application-cache miss 12.479 ms, repeat 0.177 ms; prefetched 32-sector request 0.424 ms. Worker processed 158 sectors, peak cached PCM 409248 bytes, seek and track-boundary test PASS. Synthetic single-disc test; not a measurement of end-to-end playback or concurrent foreground priority under load. Next repeat same version with Balanced mode, then evaluate filesystem transport and scheduler integration. No new version needed for Balanced validation.
+
+## Virtual Audio CD 0.1.2 Balanced read-ahead validation
+All cache, virtual WAV, background read-ahead, seek and boundary tests PASS. Same PCM hash as Fast; cache miss 553.059 ms, hit 0.090 ms, prefetched request 0.268 ms; 158 processed sectors, peak 409248 bytes. Both modes validated on sampled clean-disc ranges. Next investigate stock MA WebDAV provider availability on installed version before choosing transport. WebDAV is preferred if present, because HTTP range reads can expose virtual WAVs without FUSE or host mounts. SMB/NFS are alternatives. No transport implementation yet; no end-to-end playback claims.
