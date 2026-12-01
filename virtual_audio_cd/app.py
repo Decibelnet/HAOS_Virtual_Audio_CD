@@ -341,7 +341,7 @@ def main():
     mode=options.get("reading_mode","fast")
     scheduler=options.get("scheduler","legacy")
     device="/dev/sr0"
-    print(f"Virtual Audio CD 0.1.7 — mode={mode}")
+    print(f"Virtual Audio CD 0.1.8 — mode={mode}")
     if options.get("concurrent_test",False):
         from concurrent_diagnostic import run
         capacity=int(options.get("cache_size_mib",32))*1024*1024
@@ -368,9 +368,11 @@ def main():
         capacity_mib=int(options.get("cache_size_mib",32))
         if not 1<=capacity_mib<=128:
             raise ValueError("Cache size must be 1–128 MiB")
-        if scheduler=="batched":
+        if scheduler in ("batched","adaptive"):
             from scheduler import ScheduledReader
-            ahead=ScheduledReader(reader,tracks,capacity_mib*1024*1024)
+            ahead=ScheduledReader(reader,tracks,capacity_mib*1024*1024,
+                                  batch=512 if scheduler=="adaptive" and mode=="balanced" else 128,
+                                  early=scheduler=="adaptive")
         else:
             cache=CachedReader(reader,capacity_mib*1024*1024)
             ahead=ReadAhead(cache,tracks)
