@@ -77,3 +77,6 @@ All cache, virtual WAV, background read-ahead, seek and boundary tests PASS. Sam
 
 ## Virtual Audio CD 0.1.3 WebDAV prototype
 User confirmed WebDAV source available in installed MA. Selected WebDAV. Prototype serves one fixed inserted disc at /cd/, TCP 8765, read-only OPTIONS/PROPFIND/GET/HEAD, single HTTP byte ranges and bounded streaming chunks, concurrent HTTP connections sharing existing serialised cache and read-ahead. No auth or TLS in this initial isolated-container test: port is not published to LAN by default; do not expose publicly. No disc-change safety yet: stop before ejecting. No metadata, full concurrency fairness, transport conformance or end-to-end hardware validation yet. MA connection via Supervisor internal app hostname (discover actual hostname) or explicitly mapped LAN port if required. Keep benchmark stopped.
+
+## Virtual Audio CD 0.1.3 initial startup
+User confirmed successful startup in Balanced mode: WebDAV ready port 8765, /cd/, 16 tracks. This validates server startup only; network discovery, HTTP range reads and MA playback not yet tested. Next obtain Supervisor app slug/hostname, test internal connectivity and configure stock MA WebDAV source. Leave host port unmapped and disc unchanged.
