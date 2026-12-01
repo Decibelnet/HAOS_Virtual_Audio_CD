@@ -1,5 +1,5 @@
 name: Virtual Audio CD
-version: "0.1.1"
+version: "0.1.2"
 slug: virtual_audio_cd
 description: Live physical audio CD virtual WAV reader (initial hardware validation)
 url: https://github.com/Decibelnet/HAOS_Virtual_Audio_CD
