@@ -195,11 +195,63 @@ def direct_read():
             free(state)
         close_drive(drive)
 
+
+    # Compare persistent GStreamer pipelines using disc-relative time seeks.
+    import gi
+    gi.require_version("Gst", "1.0")
+    from gi.repository import Gst
+    Gst.init(None)
+    for plugin in ("cdiocddasrc", "cdparanoiasrc"):
+        pipeline = Gst.parse_launch(f"{plugin} device=/dev/sr0 mode=continuous ! audio/x-raw,format=S16LE,rate=44100,channels=2 ! appsink name=sink sync=false max-buffers=1 drop=false")
+        sink = pipeline.get_by_name("sink")
+        try:
+            t = time.monotonic()
+            if pipeline.set_state(Gst.State.PAUSED) == Gst.StateChangeReturn.FAILURE:
+                raise RuntimeError("Pipeline state change failed")
+            status, state, pending = pipeline.get_state(25*Gst.SECOND)
+            if state != Gst.State.PAUSED:
+                raise RuntimeError(f"Pipeline preroll failed: {status}")
+            print(f"{plugin} initialisation including preroll: {time.monotonic()-t:.3f} s")
+            failures = 0
+            for n, pos, digest, raw in interior + interior[:1]:
+                relative = pos-tracks[0][1]
+                # Round up fractional nanoseconds to avoid conversion to preceding sector.
+                target = (relative*Gst.SECOND + 74)//75
+                t = time.monotonic()
+                if not pipeline.seek_simple(Gst.Format.TIME, Gst.SeekFlags.FLUSH | Gst.SeekFlags.ACCURATE, target):
+                    raise RuntimeError("Time seek rejected")
+                pipeline.set_state(Gst.State.PLAYING)
+                chunks = bytearray()
+                first_elapsed = None
+                first_pts = None
+                while len(chunks) < len(raw):
+                    sample = sink.emit("try-pull-sample", 20*Gst.SECOND)
+                    if sample is None:
+                        raise RuntimeError("Sample timeout or EOS")
+                    buf = sample.get_buffer()
+                    if first_elapsed is None:
+                        first_elapsed = time.monotonic()-t
+                        first_pts = buf.pts
+                    chunks.extend(buf.extract_dup(0, buf.get_size()))
+                elapsed = time.monotonic()-t
+                pcm = bytes(chunks[:len(raw)])
+                match = pcm == raw
+                failures += not match
+                print(f"{plugin} track {n}: LSN={pos}, target_ns={target}, first_pts={first_pts}, first={first_elapsed:.3f} s, total={elapsed:.3f} s, bytes={len(pcm)}, SHA256={hashlib.sha256(pcm).hexdigest()}, {'EXACT MATCH' if match else 'MISMATCH'}")
+            print(f"{plugin} comparison: {'PASS' if not failures else 'FAIL'}")
+        except Exception as exc:
+            print(f"{plugin} comparison: FAIL ({exc})")
+            message = pipeline.get_bus().pop_filtered(Gst.MessageType.ERROR)
+            if message:
+                print(message.parse_error())
+        finally:
+            pipeline.set_state(Gst.State.NULL)
+
 if "--direct-read" in sys.argv:
     direct_read()
     sys.exit(0)
 
-print("Audio CD Benchmark 0.1.4 — environment and direct read probe")
+print("Audio CD Benchmark 0.1.5 — environment and direct read probe")
 print(f"Architecture: {platform.machine()}")
 for path in ("/dev/sr0", "/dev/sg1"):
     try:
@@ -233,7 +285,7 @@ try:
 except Exception as exc:
     print(f"Python GStreamer bindings: FAIL ({exc})")
 try:
-    subprocess.run([sys.executable, __file__, "--direct-read"], timeout=240, check=True)
+    subprocess.run([sys.executable, __file__, "--direct-read"], timeout=360, check=True)
 except (subprocess.SubprocessError, OSError) as exc:
     print(f"Direct libcdio smoke test: FAIL ({exc})")
 print("Probe complete. Audio read into RAM only; no audio files saved. Stop the app when finished.")
