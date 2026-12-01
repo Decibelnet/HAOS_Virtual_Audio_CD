@@ -26,3 +26,6 @@ All integrity tests passed. Track edges were digital silence; three interior blo
 
 ## 0.1.3 hardware results
 All three 32-sector interior blocks exactly matched cdparanoia -r little-endian PCM (CLI returned 33 sectors; compared first 32). Direct timings 0.211/0.223/0.194 s; CLI 8.311/7.564/7.180 s. Persistent vs fresh process, not controlled cold-start timings. Direct libcdio is the leading candidate; damaged media and sustained throughput untested. 0.1.4 adds persistent libcdio-paranoia with default correction mode and bounded retries; compares the same interior blocks and a return seek. Pending hardware validation.
+
+## 0.1.4 hardware results
+Persistent libcdio-paranoia initialisation 2.531 s; first three 32-sector reads 8.190/7.267/6.767 s; return 4.133 s. All four exact PCM matches. Seek call itself below 1 ms; latency concentrated in first read. Direct reads 0.213/0.224/0.195 s; CLI 8.311/7.563/7.199 s. Direct remains leading candidate. 0.1.5 adds both GStreamer pipelines with continuous mode, flushing time seeks, bounded appsink queue and PCM comparisons. Initialisation includes preroll; pipelines can prefetch, so timings are indicative. Hardware validation pending.
