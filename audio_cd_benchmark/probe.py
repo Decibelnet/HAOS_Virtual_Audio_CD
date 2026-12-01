@@ -61,134 +61,95 @@ def direct_read():
         if not tracks:
             raise RuntimeError("No audio tracks")
         n, start, end = tracks[0]
-        if end-start < 75:
-            raise RuntimeError("First audio track too short for test")
-        def sample(label, pos, count):
-            buf = ctypes.create_string_buffer(count*2352)
-            ctypes.memset(buf, 0xA5, len(buf))
-            t = time.monotonic()
-            rc = read(handle, buf, pos, count)
-            elapsed = time.monotonic()-t
-            if rc != 0:
-                raise RuntimeError(f"{label}: read returned {rc}")
-            digest = hashlib.sha256(buf.raw).hexdigest()
-            print(f"{label}: PASS LSN={pos}, bytes={len(buf.raw)}, elapsed={elapsed:.3f} s, SHA256={digest}")
-            raw = buf.raw
-            if raw == b"\xa5" * len(raw):
-                raise RuntimeError("Read did not change sentinel buffer")
-            values = struct.unpack("<" + "h" * (len(raw)//2), raw)
-            print(f"  zero_bytes={raw.count(0)}/{len(raw)}, unique_bytes={len(set(raw))}, peak_LE={max(map(abs, values))}, rms_LE={math.sqrt(sum(v*v for v in values)/len(values)):.1f}")
-            return digest, raw
-        h1 = sample("First sector", start, 1)
-        h2 = sample("Repeat sector", start, 1)
-        if h1[0] != h2[0]:
-            raise RuntimeError("Repeated sector mismatch")
-        sample("Sequential block", start+1, 32)
-        sample("Forward seek", end-32, 32)
-        h3 = sample("Backward seek", start, 1)
-        if h3[0] != h1[0]:
-            raise RuntimeError("Backward seek mismatch")
-        interior = []
-        for n, s, e in tracks[:3]:
-            if e-s >= 96:
-                pos = s+(e-s)//2
-                digest, raw = sample(f"Track {n} interior", pos, 32)
-                interior.append((n, pos, digest, raw))
-        if not interior:
-            raise RuntimeError("No suitable interior test positions")
-        n, pos, digest, raw = interior[0]
-        if sample("Interior repeat after seek", pos, 32)[0] != digest:
-            raise RuntimeError("Interior repeat mismatch")
-        if len(interior) > 1 and len({item[2] for item in interior}) == 1:
-            raise RuntimeError("All interior blocks identical; audio validity unconfirmed")
-        if all(not any(item[3]) for item in interior):
-            raise RuntimeError("All interior blocks silent; audio validity unconfirmed")
-        for left, right in zip(tracks, tracks[1:]):
-            if left[2] == right[1] and left[2]-left[1] >= 16 and right[2]-right[1] >= 16:
-                boundary = right[1]
-                combined = sample("Cross-track block", boundary-16, 32)[1]
-                a = sample("Boundary left", boundary-16, 16)[1]
-                b = sample("Boundary right", boundary, 16)[1]
-                if combined != a+b:
-                    raise RuntimeError("Cross-track byte mismatch")
-                print("Cross-track byte comparison: PASS")
-                break
-        print("Direct libcdio smoke test: PASS")
-
-        # Read identical contiguous ranges with different request sizes.
-        # Rotate the order across disjoint windows to reduce cache bias.
-        import statistics
-        # Probe the transfer ceiling independently of the sustained tests.
-        _, probe_start, probe_end = max(tracks, key=lambda track: track[2]-track[1])
-        probe_pos = probe_start + (probe_end-probe_start)//2
-        reference = b"".join(sample("Limit reference", probe_pos+i, 8)[1] for i in range(0, 64, 8))
-        for size in (32, 40, 48, 50, 52, 53, 56, 64):
-            buf = ctypes.create_string_buffer(size*2352)
-            ctypes.memset(buf, 0xA5, len(buf))
-            t = time.monotonic()
-            rc = read(handle, buf, probe_pos, size)
-            elapsed = time.monotonic()-t
-            match = rc == 0 and buf.raw == reference[:len(buf)]
-            print(f"Transfer probe: sectors={size}, bytes={len(buf)}, rc={rc}, elapsed={elapsed:.3f} s, {'EXACT MATCH' if match else 'REJECTED' if rc else 'PCM MISMATCH'}")
-            # Confirm normal small reads still work after each large request.
-            if sample("Recovery check", probe_pos, 8)[1] != reference[:8*2352]:
-                raise RuntimeError("Recovery PCM mismatch")
-        sizes = (8, 16, 32)
-        window = 3840  # 51.2 seconds of audio per run
-        n, s, e = max(tracks, key=lambda track: track[2]-track[1])
-        if e-s < window*3+150:
-            raise RuntimeError("No sufficiently long audio track for throughput test")
-        results = {size: [] for size in sizes}
-        for trial, base in enumerate((s+75, s+75+window, s+75+2*window)):
-            expected = None
-            order = sizes[trial:]+sizes[:trial]
-            for size in order:
-                digest = hashlib.sha256()
-                timings = []
-                total_bytes = 0
-                print(f"Throughput trial {trial+1}: track={n}, LSN={base}, block={size}", flush=True)
-                wall_start = time.monotonic()
-                failed = False
-                for pos in range(base, base+window, size):
-                    count = min(size, base+window-pos)
-                    buf = ctypes.create_string_buffer(count*2352)
-                    ctypes.memset(buf, 0xA5, len(buf))
-                    t = time.monotonic()
-                    rc = read(handle, buf, pos, count)
-                    timings.append(time.monotonic()-t)
-                    if rc != 0 or buf.raw == b"\xa5"*len(buf):
-                        print(f"Throughput read failed: size={size}, LSN={pos}, rc={rc}")
-                        failed = True
+        # Compare full contiguous windows on clean or difficult media.
+        # Retain failures as observations rather than aborting the comparison.
+        windows = []
+        for n,s,e in tracks[:3]:
+            count = min(750, e-s)
+            if count >= 32:
+                windows.append((n, s+(e-s-count)//2, count))
+        if not windows:
+            raise RuntimeError("No suitable audio windows")
+        direct = {}
+        for n,pos,count in windows:
+            for trial in range(2):
+                # Move away before repeat; not a guarantee of cache eviction.
+                other = next((s for _,s,e in tracks if abs(s-pos)>750), tracks[0][1])
+                scratch = ctypes.create_string_buffer(2352)
+                read(handle,scratch,other,1)
+                t = time.monotonic()
+                data = bytearray()
+                errors = 0
+                for l in range(pos,pos+count,8):
+                    k=min(8,pos+count-l)
+                    buf=ctypes.create_string_buffer(k*2352)
+                    rc=read(handle,buf,l,k)
+                    if rc:
+                        errors+=1
+                        print(f"Direct read error: track={n}, LSN={l}, sectors={k}, rc={rc}")
                         break
-                    digest.update(buf.raw)
-                    total_bytes += len(buf)
-                if failed:
-                    continue
-                elapsed = time.monotonic()-wall_start
-                checksum = digest.hexdigest()
-                if expected is None:
-                    expected = checksum
-                elif checksum != expected:
-                    raise RuntimeError(f"Throughput PCM mismatch for block size {size}")
-                speed = total_bytes / elapsed / 176400
-                results[size].append(speed)
-                ordered = sorted(timings)
-                p95 = ordered[math.ceil(.95*len(ordered))-1]
-                print(f"  PASS bytes={total_bytes}, wall={elapsed:.3f} s, speed={speed:.2f}x, median_read={statistics.median(timings)*1000:.1f} ms, p95={p95*1000:.1f} ms, max={max(timings)*1000:.1f} ms, SHA256={checksum}")
-        for size, speeds in results.items():
-            if not speeds:
-                print(f"Block {size}: no successful trials")
-                continue
-            print(f"Block {size}: median={statistics.median(speeds):.2f}x, min={min(speeds):.2f}x, max={max(speeds):.2f}x")
-        print("Sequential throughput comparison: " + ("PASS" if all(len(v)==3 for v in results.values()) else "INCOMPLETE"))
+                    data.extend(buf.raw)
+                elapsed=time.monotonic()-t
+                pcm=bytes(data) if not errors else None
+                direct[n,trial]=pcm
+                print(f"Direct track={n}, trial={trial+1}, LSN={pos}, sectors={count}, elapsed={elapsed:.3f} s, bytes={len(data)}, errors={errors}, SHA256={hashlib.sha256(data).hexdigest() if pcm is not None else 'INCOMPLETE'}")
+            a,b=direct[n,0],direct[n,1]
+            print(f"Direct repeat track={n}: {'EXACT MATCH' if a is not None and a==b else 'INCONCLUSIVE' if a is None or b is None else 'MISMATCH'}")
     finally:
         close(handle)
+    import gi
+    gi.require_version("Gst","1.0")
+    from gi.repository import Gst
+    Gst.init(None)
+    for mode in (2, 4, 5):
+        pipeline=Gst.parse_launch("cdparanoiasrc name=cdsource device=/dev/sr0 mode=continuous ! audio/x-raw,format=S16LE,rate=44100,channels=2 ! appsink name=sink sync=false max-buffers=1 drop=false")
+        sink=pipeline.get_by_name("sink")
+        source=pipeline.get_by_name("cdsource")
+        try:
+            source.set_property("paranoia-mode",mode)
+            t=time.monotonic()
+            pipeline.set_state(Gst.State.PAUSED)
+            status,state,pending=pipeline.get_state(30*Gst.SECOND)
+            if state != Gst.State.PAUSED:
+                raise RuntimeError(f"Preroll failed: {status}")
+            print(f"GStreamer mode={mode} init={time.monotonic()-t:.3f} s")
+            for n,pos,count in windows:
+                target=((pos-tracks[0][1])*Gst.SECOND+74)//75
+                t=time.monotonic()
+                if not pipeline.seek_simple(Gst.Format.TIME,Gst.SeekFlags.FLUSH|Gst.SeekFlags.ACCURATE,target):
+                    raise RuntimeError("Seek rejected")
+                pipeline.set_state(Gst.State.PLAYING)
+                data=bytearray()
+                first=None
+                wanted=count*2352
+                while len(data)<wanted:
+                    if time.monotonic()-t>90:
+                        break
+                    item=sink.emit("try-pull-sample",5*Gst.SECOND)
+                    if item is None:
+                        break
+                    if first is None:
+                        first=time.monotonic()-t
+                    buf=item.get_buffer()
+                    data.extend(buf.extract_dup(0,buf.get_size()))
+                elapsed=time.monotonic()-t
+                pcm=bytes(data[:wanted])
+                complete=len(pcm)==wanted
+                comparisons=[("MATCH" if pcm==direct[n,i] else "MISMATCH") if complete and direct[n,i] is not None else "INCONCLUSIVE" for i in range(2)]
+                print(f"GStreamer mode={mode}, track={n}, first={first}, elapsed={elapsed:.3f} s, bytes={len(pcm)}/{wanted}, SHA256={hashlib.sha256(pcm).hexdigest() if complete else 'INCOMPLETE'}, direct1={comparisons[0]}, direct2={comparisons[1]}")
+                if not complete:
+                    break
+        except Exception as exc:
+            print(f"GStreamer mode={mode}: FAIL ({exc})")
+        finally:
+            pipeline.set_state(Gst.State.NULL)
+    print("Media comparison complete; matching hashes establish agreement, not independently verified accuracy.")
 
 if "--direct-read" in sys.argv:
     direct_read()
     sys.exit(0)
 
-print("Audio CD Benchmark 0.1.9 — environment and direct read probe")
+print("Audio CD Benchmark 0.2.0 — media comparison probe")
 print(f"Architecture: {platform.machine()}")
 for path in ("/dev/sr0", "/dev/sg1"):
     try:
