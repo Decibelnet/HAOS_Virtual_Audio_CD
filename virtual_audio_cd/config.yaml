@@ -1,0 +1,17 @@
+name: Virtual Audio CD
+version: "0.1.0"
+slug: virtual_audio_cd
+description: Live physical audio CD virtual WAV reader (initial hardware validation)
+url: https://github.com/Decibelnet/HAOS_Virtual_Audio_CD
+arch:
+  - amd64
+startup: application
+boot: manual
+init: false
+devices:
+  - /dev/sr0
+  - /dev/sg1
+options:
+  reading_mode: fast
+schema:
+  reading_mode: list(fast|balanced)
