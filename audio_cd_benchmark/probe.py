@@ -114,14 +114,39 @@ def direct_read():
                 print("Cross-track byte comparison: PASS")
                 break
         print("Direct libcdio smoke test: PASS")
+        reference = [(n, pos-next(s for t,s,e in tracks if t == n), raw) for n,pos,digest,raw in interior]
+        # Explicit track-relative span; request one extra sector to accommodate endpoint conventions.
     finally:
         close(handle)
+    def offset(sectors):
+        seconds, frames = divmod(sectors, 75)
+        minutes, seconds = divmod(seconds, 60)
+        return f"{minutes}:{seconds:02d}.{frames:02d}"
+    for n, relative, raw in reference:
+        span = f"{n}[{offset(relative)}]-{n}[{offset(relative+32)}]"
+        t = time.monotonic()
+        try:
+            result = subprocess.run(["cdparanoia", "-r", "-d", "/dev/sr0", span, "-"], capture_output=True, timeout=25)
+        except subprocess.TimeoutExpired:
+            print(f"CLI comparison track {n}: TIMEOUT")
+            continue
+        elapsed = time.monotonic()-t
+        print(f"CLI comparison track {n}: span={span}, elapsed={elapsed:.3f} s, bytes={len(result.stdout)}, exit={result.returncode}")
+        if result.returncode or len(result.stdout) not in (32*2352, 33*2352):
+            print(result.stderr.decode(errors="replace")[-2000:])
+            print("CLI comparison: INCONCLUSIVE (unexpected result)")
+            continue
+        pcm = result.stdout[:len(raw)]
+        swapped = bytearray(raw)
+        swapped[0::2], swapped[1::2] = raw[1::2], raw[0::2]
+        print(f"CLI PCM SHA256={hashlib.sha256(pcm).hexdigest()}")
+        print(f"PCM comparison: {'EXACT little-endian match' if pcm == raw else 'MATCH after 16-bit byte swap' if pcm == swapped else 'MISMATCH'}")
 
 if "--direct-read" in sys.argv:
     direct_read()
     sys.exit(0)
 
-print("Audio CD Benchmark 0.1.2 — environment and direct read probe")
+print("Audio CD Benchmark 0.1.3 — environment and direct read probe")
 print(f"Architecture: {platform.machine()}")
 for path in ("/dev/sr0", "/dev/sg1"):
     try:
@@ -155,7 +180,7 @@ try:
 except Exception as exc:
     print(f"Python GStreamer bindings: FAIL ({exc})")
 try:
-    subprocess.run([sys.executable, __file__, "--direct-read"], timeout=90, check=True)
+    subprocess.run([sys.executable, __file__, "--direct-read"], timeout=150, check=True)
 except (subprocess.SubprocessError, OSError) as exc:
     print(f"Direct libcdio smoke test: FAIL ({exc})")
 print("Probe complete. Audio read into RAM only; no audio files saved. Stop the app when finished.")
