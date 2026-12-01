@@ -20,3 +20,6 @@ User reported all ten checks PASS: both device nodes opened read-only, libcdio.s
 
 ## 0.1.1 hardware results
 Direct libcdio: open 0.006 s, TOC 0.201 s, first sector 2.611 s, repeat 0.004 s, 32-sector block 0.100 s, forward seek 0.256 s, backward seek 0.180 s. All smoke checks passed; however identical hashes at track edges suggest silence and require interior validation. No controlled backend comparison yet. 0.1.2 adds sentinel buffers, raw byte statistics, interior repeat and cross-track consistency tests. LE amplitude statistics are diagnostic only; byte order not yet independently verified.
+
+## 0.1.2 hardware results
+All integrity tests passed. Track edges were digital silence; three interior blocks had distinct hashes and nonzero data, repeated interior read matched, cross-track 32-sector read exactly equalled two 16-sector reads. Open 12 ms, TOC 206 ms, first read 2 ms but repeat 2446 ms, interior reads 213/244/190 ms, return 297 ms. Cache/spin state uncontrolled. 0.1.3 compares same interior blocks against cdparanoia CLI little-endian output, sequentially after closing libcdio. Hardware validation pending; not a controlled latency benchmark.
