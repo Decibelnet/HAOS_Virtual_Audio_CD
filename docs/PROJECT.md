@@ -62,3 +62,6 @@ User confirmed successful build/install and startup with reading_mode fast. All 
 
 ## Virtual Audio CD 0.1.0 Balanced validation
 Same 16 tracks and all virtual WAV self-tests PASS. Identical interior SHA256 cca8bcac4b310be68cdb757467b6fb73ded2a268c09a1137ad8a83e3cfa39659 in both modes. 0.1.1 introduces serialised sector LRU, 32 MiB default configurable 1–128 MiB (PCM payload budget, excludes Python overhead), 8-sector miss groups, cache hit/repeat and forced eviction self-tests. Cache scoped to single disc session; no hot swap, background read-ahead, priority scheduler or network exposure yet. Hardware validation pending.
+
+## Virtual Audio CD 0.1.1 Balanced cache validation
+User reported Balanced mode first; all cache and virtual WAV self-tests PASS. Forced 16-sector cache peak 37632 bytes, 24 evictions; configured cache capacity 33553632 bytes, peak 79968 bytes, 107 sector hits, 34 misses, six backend calls, zero evictions. Repeated 32-sector read cold 562.579 ms, warm 0.082 ms, no backend calls on hits. Interior PCM SHA256 unchanged from 0.1.0. Hit rate is synthetic test only. Next validate Fast with same CD and 0.1.1, then implement read-ahead/scheduling. No new version required for Fast validation.
