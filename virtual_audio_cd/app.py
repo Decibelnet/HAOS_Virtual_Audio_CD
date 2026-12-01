@@ -340,7 +340,14 @@ def main():
         options=json.load(f)
     mode=options.get("reading_mode","fast")
     device="/dev/sr0"
-    print(f"Virtual Audio CD 0.1.4 — mode={mode}")
+    print(f"Virtual Audio CD 0.1.5 — mode={mode}")
+    if options.get("integrity_test",False):
+        from integrity import run
+        capacity=int(options.get("cache_size_mib",32))*1024*1024
+        run(device,capacity,Drive,Balanced,CachedReader,ReadAhead,VirtualWav)
+        signal.signal(signal.SIGTERM,lambda *_: exit(0))
+        while True:
+            signal.pause()
     drive=Drive(device)
     tracks=drive.tracks
     reader=drive
