@@ -56,3 +56,6 @@ User requested proceeding with Fast and Balanced without waiting for damaged med
 
 ## Virtual Audio CD 0.1.0
 Separate virtual_audio_cd app created, with Fast default and Balanced configuration, direct 8-sector reads, persistent GStreamer fragment pipeline, virtual RIFF/WAV headers and arbitrary byte-range reads. Startup self-test prints track sizes and checks first-track interior repeats, unaligned slices, header/data boundary and EOF. No filesystem transport, cache, disc-change detection or MA integration yet. Install with benchmark stopped; validate Fast first, then Balanced separately. Hardware and build validation pending. No audio written to disk.
+
+## Virtual Audio CD 0.1.0 Fast hardware validation
+User confirmed successful build/install and startup with reading_mode fast. All 16 virtual WAV sizes and durations printed; startup self-test PASS (header, unaligned ranges, repeat, header/data boundary, EOF). Interior 32-sector SHA256 cca8bcac4b310be68cdb757467b6fb73ded2a268c09a1137ad8a83e3cfa39659. No audio persisted; no network service yet. Next: same version and disc, stop app, set reading_mode balanced, save and start; compare hash. This tests first-track sample only, not complete disc extraction or filesystem integration.
