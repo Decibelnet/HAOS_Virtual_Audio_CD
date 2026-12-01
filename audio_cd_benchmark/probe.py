@@ -158,7 +158,7 @@ def direct_read():
     seek = api(para, "cdio_paranoia_seek", ctypes.c_int32, ptr, ctypes.c_int32, ctypes.c_int)
     read_sector = api(para, "cdio_paranoia_read_limited", ptr, ptr, ptr, ctypes.c_int)
     modeset = api(para, "cdio_paranoia_modeset", None, ptr, ctypes.c_int)
-    for mode_name, mode in (("disabled", 0), ("overlap", 4), ("verify+overlap", 5)):
+    for mode_name, mode in (("fragment", 2),):
         t = time.monotonic()
         drive = identify(b"/dev/sr0", 0, None)
         if not drive:
@@ -205,7 +205,7 @@ def direct_read():
         pipeline = Gst.parse_launch(f"{plugin} name=cdsource device=/dev/sr0 mode=continuous ! audio/x-raw,format=S16LE,rate=44100,channels=2 ! appsink name=sink sync=false max-buffers=1 drop=false")
         sink = pipeline.get_by_name("sink")
         source = pipeline.get_by_name("cdsource")
-        for prop in ("paranoia-mode", "search-overlap", "read-speed"):
+        for prop in ("paranoia-mode", "search-overlap", "read-speed", "cache-size"):
             if source.find_property(prop):
                 value = source.get_property(prop)
                 print(f"GStreamer {prop}: {value} ({int(value)})")
@@ -256,7 +256,7 @@ if "--direct-read" in sys.argv:
     direct_read()
     sys.exit(0)
 
-print("Audio CD Benchmark 0.1.6 — environment and direct read probe")
+print("Audio CD Benchmark 0.1.7 — environment and direct read probe")
 print(f"Architecture: {platform.machine()}")
 for path in ("/dev/sr0", "/dev/sg1"):
     try:
