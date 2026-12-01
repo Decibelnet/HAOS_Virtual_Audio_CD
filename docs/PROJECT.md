@@ -23,3 +23,6 @@ Direct libcdio: open 0.006 s, TOC 0.201 s, first sector 2.611 s, repeat 0.004 s,
 
 ## 0.1.2 hardware results
 All integrity tests passed. Track edges were digital silence; three interior blocks had distinct hashes and nonzero data, repeated interior read matched, cross-track 32-sector read exactly equalled two 16-sector reads. Open 12 ms, TOC 206 ms, first read 2 ms but repeat 2446 ms, interior reads 213/244/190 ms, return 297 ms. Cache/spin state uncontrolled. 0.1.3 compares same interior blocks against cdparanoia CLI little-endian output, sequentially after closing libcdio. Hardware validation pending; not a controlled latency benchmark.
+
+## 0.1.3 hardware results
+All three 32-sector interior blocks exactly matched cdparanoia -r little-endian PCM (CLI returned 33 sectors; compared first 32). Direct timings 0.211/0.223/0.194 s; CLI 8.311/7.564/7.180 s. Persistent vs fresh process, not controlled cold-start timings. Direct libcdio is the leading candidate; damaged media and sustained throughput untested. 0.1.4 adds persistent libcdio-paranoia with default correction mode and bounded retries; compares the same interior blocks and a return seek. Pending hardware validation.
