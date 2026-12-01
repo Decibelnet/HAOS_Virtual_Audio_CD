@@ -17,3 +17,6 @@ First prove container build, device access and library/plugin discovery. Then co
 
 ## 0.1.0 hardware validation
 User reported all ten checks PASS: both device nodes opened read-only, libcdio.so.19, libcdio_cdda.so.2, libcdio_paranoia.so.2, cdparanoia CLI, both GStreamer CD sources, appsink and Python GStreamer 1.26.2. 0.1.1 adds a direct libcdio TOC and read/seek smoke test; pending hardware validation. Hashes are raw backend bytes, not yet normalised across backends.
+
+## 0.1.1 hardware results
+Direct libcdio: open 0.006 s, TOC 0.201 s, first sector 2.611 s, repeat 0.004 s, 32-sector block 0.100 s, forward seek 0.256 s, backward seek 0.180 s. All smoke checks passed; however identical hashes at track edges suggest silence and require interior validation. No controlled backend comparison yet. 0.1.2 adds sentinel buffers, raw byte statistics, interior repeat and cross-track consistency tests. LE amplitude statistics are diagnostic only; byte order not yet independently verified.
