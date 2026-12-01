@@ -6,11 +6,13 @@ import time
 SECTOR=2352
 
 class ScheduledReader:
-    def __init__(self,reader,tracks,capacity_bytes,metrics=None):
+    def __init__(self,reader,tracks,capacity_bytes,metrics=None,batch=128,early=False):
         self.reader=reader
         self.tracks=tracks
         self.capacity=capacity_bytes//SECTOR
-        self.batch=min(128,self.capacity//2)
+        self.batch=min(batch,self.capacity//2)
+        self.early=early
+        self.active=False
         if self.batch<32:
             raise ValueError("Cache too small")
         self.metrics=metrics
@@ -62,6 +64,7 @@ class ScheduledReader:
                 if self.closed:
                     return
                 req=self.pending.popleft()
+                self.active=True
             try:
                 if self.metrics:
                     self.metrics.add("scheduler queue wait",time.monotonic()-req["queued"])
@@ -77,6 +80,14 @@ class ScheduledReader:
                     cursor=pos
                     while cursor<end:
                         with self.cv:
+                            if self.early and cursor>=pos+count and not req["done"].is_set():
+                                data=self.cached(pos,count)
+                                if data is None:
+                                    raise OSError("Missing scheduled data")
+                                req["data"]=data
+                                req["done"].set()
+                            if self.closed and req["done"].is_set():
+                                break
                             if cursor in self.cache:
                                 self.cache.move_to_end(cursor)
                                 cursor+=1
@@ -103,11 +114,22 @@ class ScheduledReader:
                         data=self.cached(pos,count)
                         if data is None:
                             raise OSError("Missing scheduled data")
-                req["data"]=data
+                if not req["done"].is_set():
+                    req["data"]=data
             except Exception as exc:
-                req["error"]=exc
+                if not req["done"].is_set():
+                    req["error"]=exc
+                else:
+                    print(f"Scheduler forward fill stopped: {exc}",flush=True)
             finally:
                 req["done"].set()
+                with self.cv:
+                    self.active=False
+                    self.cv.notify_all()
+
+    def wait_idle(self,timeout=90):
+        with self.cv:
+            return self.cv.wait_for(lambda:not self.active and not self.pending,timeout)
 
     def close(self):
         with self.cv:
