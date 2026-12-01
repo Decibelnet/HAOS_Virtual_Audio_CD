@@ -122,12 +122,24 @@ def direct_read():
                 data=bytearray()
                 first=None
                 wanted=count*2352
+                deadline=t+90
+                reason="complete"
                 while len(data)<wanted:
-                    if time.monotonic()-t>90:
+                    remaining=deadline-time.monotonic()
+                    if remaining<=0:
+                        reason="90-second window deadline"
                         break
-                    item=sink.emit("try-pull-sample",5*Gst.SECOND)
+                    item=sink.emit("try-pull-sample",int(min(5,remaining)*Gst.SECOND))
                     if item is None:
-                        break
+                        message=pipeline.get_bus().pop_filtered(Gst.MessageType.ERROR | Gst.MessageType.EOS)
+                        if message is not None:
+                            reason=str(message.parse_error()) if message.type==Gst.MessageType.ERROR else "EOS"
+                            break
+                        if sink.get_property("eos"):
+                            reason="appsink EOS"
+                            break
+                        print(f"GStreamer mode={mode}, track={n}: waiting, elapsed={time.monotonic()-t:.1f} s, bytes={len(data)}/{wanted}")
+                        continue
                     if first is None:
                         first=time.monotonic()-t
                     buf=item.get_buffer()
@@ -136,8 +148,9 @@ def direct_read():
                 pcm=bytes(data[:wanted])
                 complete=len(pcm)==wanted
                 comparisons=[("MATCH" if pcm==direct[n,i] else "MISMATCH") if complete and direct[n,i] is not None else "INCONCLUSIVE" for i in range(2)]
-                print(f"GStreamer mode={mode}, track={n}, first={first}, elapsed={elapsed:.3f} s, bytes={len(pcm)}/{wanted}, SHA256={hashlib.sha256(pcm).hexdigest() if complete else 'INCOMPLETE'}, direct1={comparisons[0]}, direct2={comparisons[1]}")
+                print(f"GStreamer mode={mode}, track={n}, first={first if first is None else round(first,3)}, reason={reason}, elapsed={elapsed:.3f} s, bytes={len(pcm)}/{wanted}, SHA256={hashlib.sha256(pcm).hexdigest() if complete else 'INCOMPLETE'}, direct1={comparisons[0]}, direct2={comparisons[1]}")
                 if not complete:
+                    print(f"GStreamer mode={mode}: incomplete window; skipping remaining windows for this mode")
                     break
         except Exception as exc:
             print(f"GStreamer mode={mode}: FAIL ({exc})")
@@ -149,7 +162,7 @@ if "--direct-read" in sys.argv:
     direct_read()
     sys.exit(0)
 
-print("Audio CD Benchmark 0.2.0 — media comparison probe")
+print("Audio CD Benchmark 0.2.1 — media comparison probe")
 print(f"Architecture: {platform.machine()}")
 for path in ("/dev/sr0", "/dev/sg1"):
     try:
@@ -185,7 +198,7 @@ except Exception as exc:
 try:
     subprocess.run([sys.executable, __file__, "--direct-read"], timeout=900, check=True)
 except (subprocess.SubprocessError, OSError) as exc:
-    print(f"Direct libcdio smoke test: FAIL ({exc})")
+    print(f"Media comparison subprocess: FAIL ({exc})")
 print("Probe complete. Audio read into RAM only; no audio files saved. Stop the app when finished.")
 signal.signal(signal.SIGTERM, lambda *_: exit(0))
 while True:
