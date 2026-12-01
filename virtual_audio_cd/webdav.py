@@ -10,7 +10,7 @@ import hashlib
 DAV="{DAV:}"
 ET.register_namespace("D","DAV:")
 
-def make_server(files, port=8765, host="0.0.0.0"):
+def make_server(files, port=8765, host="0.0.0.0", metrics=None):
     stamp=formatdate(time.time(),usegmt=True)
     session=str(time.time_ns())
     class Handler(BaseHTTPRequestHandler):
@@ -132,13 +132,19 @@ def make_server(files, port=8765, host="0.0.0.0"):
             try:
                 while start<=end:
                     count=min(65536,end-start+1)
+                    t=time.monotonic() if metrics else 0
                     data=item.read_at(start,count)
+                    if metrics:
+                        metrics.add("HTTP data read",time.monotonic()-t)
                     if len(data)!=count:
                         raise OSError("Short virtual WAV read")
                     if first is None:
                         first=time.monotonic()-begun
                         print(f"WebDAV first data {self.path}: {first:.3f}s",flush=True)
+                    t=time.monotonic() if metrics else 0
                     self.wfile.write(data)
+                    if metrics:
+                        metrics.add("HTTP socket write",time.monotonic()-t)
                     sent+=count
                     start+=count
             except (BrokenPipeError,ConnectionResetError) as exc:
