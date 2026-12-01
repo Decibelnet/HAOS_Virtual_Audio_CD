@@ -28,27 +28,29 @@ def serve(files, port=8765):
             for key,value in headers:
                 self.send_header(key,value)
             self.send_header("Content-Length","0")
+            self.send_header("Connection","close")
+            self.close_connection=True
             self.end_headers()
         def do_OPTIONS(self):
             self.empty(200,[("DAV","1"),("Allow","OPTIONS, PROPFIND, GET, HEAD")])
         def do_PROPFIND(self):
             path=self.path_key()
-            if path not in ("/","/cd","/cd/") and path not in files:
-                self.empty(404)
-                return
             depth=self.headers.get("Depth","infinity")
-            if depth not in ("0","1"):
-                self.empty(403)
-                return
             try:
                 length=int(self.headers.get("Content-Length","0"))
                 if not 0<=length<=65536 or self.headers.get("Transfer-Encoding"):
                     raise ValueError()
-                if length:
-                    self.rfile.read(length)
+                if length and len(self.rfile.read(length))!=length:
+                    raise ValueError("Incomplete request body")
             except (ValueError,OSError):
                 self.close_connection=True
                 self.empty(400)
+                return
+            if path not in ("/","/cd","/cd/") and path not in files:
+                self.empty(404)
+                return
+            if depth not in ("0","1"):
+                self.empty(403)
                 return
             paths=[path]
             if depth=="1":
@@ -122,16 +124,29 @@ def serve(files, port=8765):
             self.close_connection=True
             if not body:
                 return
+            requested=start
+            sent=0
+            begun=time.monotonic()
+            first=None
+            print(f"WebDAV GET {self.path}: range={requested}-{end}, size={size}",flush=True)
             try:
                 while start<=end:
                     count=min(65536,end-start+1)
                     data=item.read_at(start,count)
                     if len(data)!=count:
                         raise OSError("Short virtual WAV read")
+                    if first is None:
+                        first=time.monotonic()-begun
+                        print(f"WebDAV first data {self.path}: {first:.3f}s",flush=True)
                     self.wfile.write(data)
+                    sent+=count
                     start+=count
+            except (BrokenPipeError,ConnectionResetError) as exc:
+                print(f"WebDAV client disconnected {self.path}: sent={sent}/{end-requested+1}, elapsed={time.monotonic()-begun:.3f}s",flush=True)
             except (OSError,ValueError) as exc:
-                print(f"WebDAV stream stopped: {exc}",flush=True)
+                print(f"WebDAV stream error {self.path}: sent={sent}, {exc}",flush=True)
+            else:
+                print(f"WebDAV transfer complete {self.path}: sent={sent}, elapsed={time.monotonic()-begun:.3f}s",flush=True)
     class Server(ThreadingHTTPServer):
         daemon_threads=False
         block_on_close=True
