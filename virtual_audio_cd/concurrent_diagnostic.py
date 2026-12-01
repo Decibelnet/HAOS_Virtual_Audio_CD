@@ -72,9 +72,11 @@ def run(device,capacity,mode,Drive,Balanced,CachedReader,ReadAhead,VirtualWav,sc
         reader=Drive(device) if mode=="fast" else Balanced(device,tracks[0][1])
         metrics=Metrics()
         print(f"Scheduler: {scheduler}")
-        if scheduler=="batched":
+        if scheduler in ("batched","adaptive"):
             from scheduler import ScheduledReader
-            ahead=cache=ScheduledReader(TimedReader(reader,metrics),tracks,capacity,metrics)
+            ahead=cache=ScheduledReader(TimedReader(reader,metrics),tracks,capacity,metrics,
+                                        batch=512 if scheduler=="adaptive" and mode=="balanced" else 128,
+                                        early=scheduler=="adaptive")
         else:
             cache=CachedReader(TimedReader(reader,metrics),capacity)
             cache.lock=TimedLock(cache.lock,metrics)
@@ -125,8 +127,8 @@ def run(device,capacity,mode,Drive,Balanced,CachedReader,ReadAhead,VirtualWav,sc
                     outcomes=[x.result() for x in (first,second,third)]
             else:
                 outcomes=[fetch(x) for x in ranges]
-            if scheduler=="legacy":
-                ahead.wait_idle()
+            if not ahead.wait_idle():
+                raise RuntimeError("Reader did not become idle")
             metrics.report()
             print(f"Cache: hits={cache.hits}, misses={cache.misses}, evictions={cache.evictions}, peak_bytes={cache.peak*SECTOR}")
             print(f"Phase PCM integrity: {'PASS' if all(outcomes) else 'MISMATCH'}")
