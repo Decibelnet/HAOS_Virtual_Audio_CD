@@ -83,3 +83,6 @@ User confirmed successful startup in Balanced mode: WebDAV ready port 8765, /cd/
 
 ## Virtual Audio CD 0.1.3 Music Assistant discovery
 User confirmed all 16 tracks appear in Browse after configuring stock MA WebDAV source using proposed internal URL http://5ec651ff-virtual-audio-cd:8765/cd/. Balanced mode running; no LAN port mapping requested. Directory discovery successful; actual playback, seeking and transitions remain untested. Next play Track 01 through MA and observe time to audible output, continuity and logs. Keep disc unchanged and do not update software yet.
+
+## Virtual Audio CD 0.1.4 HTTP framing fix
+First MA playback failed; MA logs show metadata PROPFIND of nonexistent unknown/[unknown] paths receiving malformed HTTP 400, leading to skipped Track 01 and no playable items. Server returned 404 before consuming XML body, then parsed XML as next request. Fix consumes bounded request body before path/depth checks and closes empty responses, adds GET range/first-data/completion/disconnect diagnostics. Missing resources remain 404. No audio engine changes. Test same Balanced configuration and disc, allow scan to finish, then retry. Concurrent drive contention and further metadata requirements remain possible; not yet validated on HAOS.
