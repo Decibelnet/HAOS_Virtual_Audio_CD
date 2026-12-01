@@ -29,3 +29,6 @@ All three 32-sector interior blocks exactly matched cdparanoia -r little-endian 
 
 ## 0.1.4 hardware results
 Persistent libcdio-paranoia initialisation 2.531 s; first three 32-sector reads 8.190/7.267/6.767 s; return 4.133 s. All four exact PCM matches. Seek call itself below 1 ms; latency concentrated in first read. Direct reads 0.213/0.224/0.195 s; CLI 8.311/7.563/7.199 s. Direct remains leading candidate. 0.1.5 adds both GStreamer pipelines with continuous mode, flushing time seeks, bounded appsink queue and PCM comparisons. Initialisation includes preroll; pipelines can prefetch, so timings are indicative. Hardware validation pending.
+
+## 0.1.5 results
+All five backends matched PCM. Direct mean 0.211 s; GStreamer cdiocddasrc 0.244 s (init incl preroll 7.003 s); cdparanoiasrc 0.591 s (init 0.885 s); persistent libcdio-paranoia 7.399 s; CLI 7.685 s. Correction modes and cache state not normalised. Fixed malformed version tag before successful build. 0.1.6 compares explicit direct paranoia modes 0, 4, 5 and logs installed GStreamer settings. No final backend decision yet.
