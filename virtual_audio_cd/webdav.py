@@ -1,0 +1,141 @@
+"""Minimal read-only WebDAV endpoint for a single inserted audio disc."""
+from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
+from urllib.parse import unquote, urlsplit, quote
+from xml.etree import ElementTree as ET
+from email.utils import formatdate
+import re
+import time
+import hashlib
+
+DAV="{DAV:}"
+ET.register_namespace("D","DAV:")
+
+def serve(files, port=8765):
+    stamp=formatdate(time.time(),usegmt=True)
+    session=str(time.time_ns())
+    class Handler(BaseHTTPRequestHandler):
+        protocol_version="HTTP/1.1"
+        def setup(self):
+            super().setup()
+            self.connection.settimeout(30)
+        def path_key(self):
+            return unquote(urlsplit(self.path).path)
+        def resource(self):
+            path=self.path_key()
+            return files.get(path)
+        def empty(self,status,headers=()):
+            self.send_response(status)
+            for key,value in headers:
+                self.send_header(key,value)
+            self.send_header("Content-Length","0")
+            self.end_headers()
+        def do_OPTIONS(self):
+            self.empty(200,[("DAV","1"),("Allow","OPTIONS, PROPFIND, GET, HEAD")])
+        def do_PROPFIND(self):
+            path=self.path_key()
+            if path not in ("/","/cd","/cd/") and path not in files:
+                self.empty(404)
+                return
+            depth=self.headers.get("Depth","infinity")
+            if depth not in ("0","1"):
+                self.empty(403)
+                return
+            try:
+                length=int(self.headers.get("Content-Length","0"))
+                if not 0<=length<=65536 or self.headers.get("Transfer-Encoding"):
+                    raise ValueError()
+                if length:
+                    self.rfile.read(length)
+            except (ValueError,OSError):
+                self.close_connection=True
+                self.empty(400)
+                return
+            paths=[path]
+            if depth=="1":
+                if path=="/":
+                    paths.append("/cd/")
+                elif path in ("/cd","/cd/"):
+                    paths.extend(files)
+            root=ET.Element(DAV+"multistatus")
+            for key in paths:
+                item=files.get(key)
+                res=ET.SubElement(root,DAV+"response")
+                ET.SubElement(res,DAV+"href").text=quote("/cd/" if key=="/cd" else key,safe="/")
+                propstat=ET.SubElement(res,DAV+"propstat")
+                prop=ET.SubElement(propstat,DAV+"prop")
+                ET.SubElement(prop,DAV+"displayname").text=key.rstrip("/").split("/")[-1] or "Virtual Audio CD"
+                kind=ET.SubElement(prop,DAV+"resourcetype")
+                if item is None:
+                    ET.SubElement(kind,DAV+"collection")
+                else:
+                    ET.SubElement(prop,DAV+"getcontentlength").text=str(item.size)
+                    ET.SubElement(prop,DAV+"getcontenttype").text="audio/wav"
+                    ET.SubElement(prop,DAV+"getetag").text='"'+hashlib.sha256((session+key).encode()).hexdigest()+'"'
+                ET.SubElement(prop,DAV+"getlastmodified").text=stamp
+                ET.SubElement(propstat,DAV+"status").text="HTTP/1.1 200 OK"
+            body=ET.tostring(root,encoding="utf-8",xml_declaration=True)
+            self.send_response(207)
+            self.send_header("Content-Type","application/xml; charset=utf-8")
+            self.send_header("Content-Length",str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+        def do_HEAD(self):
+            self.send_file(False)
+        def do_GET(self):
+            self.send_file(True)
+        def send_file(self,body):
+            item=self.resource()
+            if item is None:
+                self.empty(404)
+                return
+            size=item.size
+            start,end=0,size-1
+            status=200
+            range_header=self.headers.get("Range")
+            if range_header:
+                m=re.fullmatch(r"bytes=(\d*)-(\d*)",range_header)
+                try:
+                    if not m or not any(m.groups()):
+                        raise ValueError()
+                    a,b=m.groups()
+                    if a:
+                        start=int(a)
+                        end=min(size-1,int(b)) if b else size-1
+                    else:
+                        start=max(0,size-int(b))
+                    if start>end or start>=size:
+                        raise ValueError()
+                    status=206
+                except ValueError:
+                    self.empty(416,[("Content-Range",f"bytes */{size}")])
+                    return
+            # Streaming reads stay bounded. Close after each response.
+            self.send_response(status)
+            self.send_header("Content-Type","audio/wav")
+            self.send_header("Accept-Ranges","bytes")
+            self.send_header("Content-Length",str(end-start+1))
+            self.send_header("Last-Modified",stamp)
+            self.send_header("Connection","close")
+            if status==206:
+                self.send_header("Content-Range",f"bytes {start}-{end}/{size}")
+            self.end_headers()
+            self.close_connection=True
+            if not body:
+                return
+            try:
+                while start<=end:
+                    count=min(65536,end-start+1)
+                    data=item.read_at(start,count)
+                    if len(data)!=count:
+                        raise OSError("Short virtual WAV read")
+                    self.wfile.write(data)
+                    start+=count
+            except (OSError,ValueError) as exc:
+                print(f"WebDAV stream stopped: {exc}",flush=True)
+    class Server(ThreadingHTTPServer):
+        daemon_threads=False
+        block_on_close=True
+        allow_reuse_address=True
+    with Server(("0.0.0.0",port),Handler) as httpd:
+        print(f"WebDAV ready: port={port}, path=/cd/, tracks={len(files)}",flush=True)
+        httpd.serve_forever()
