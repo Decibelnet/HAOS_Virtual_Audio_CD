@@ -86,3 +86,6 @@ User confirmed all 16 tracks appear in Browse after configuring stock MA WebDAV 
 
 ## Virtual Audio CD 0.1.4 HTTP framing fix
 First MA playback failed; MA logs show metadata PROPFIND of nonexistent unknown/[unknown] paths receiving malformed HTTP 400, leading to skipped Track 01 and no playable items. Server returned 404 before consuming XML body, then parsed XML as next request. Fix consumes bounded request body before path/depth checks and closes empty responses, adds GET range/first-data/completion/disconnect diagnostics. Missing resources remain 404. No audio engine changes. Test same Balanced configuration and disc, allow scan to finish, then retry. Concurrent drive contention and further metadata requirements remain possible; not yet validated on HAOS.
+
+## Virtual Audio CD 0.1.4 first successful playback
+User confirmed audio playback through stock Music Assistant WebDAV source in the intended Balanced test configuration (mode not independently reconfirmed), approximately four seconds to audible output, generally fine audio with one reported glitch. HTTP framing fix appears effective for playback initiation. Glitch cause unknown; no uninterrupted playback or transition validation yet. Preserve version/configuration, observe ongoing playback and collect timestamped server and MA logs if glitches recur. No new software release.
