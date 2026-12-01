@@ -340,7 +340,7 @@ def main():
         options=json.load(f)
     mode=options.get("reading_mode","fast")
     device="/dev/sr0"
-    print(f"Virtual Audio CD 0.1.2 — mode={mode}")
+    print(f"Virtual Audio CD 0.1.3 — mode={mode}")
     drive=Drive(device)
     tracks=drive.tracks
     reader=drive
@@ -353,14 +353,21 @@ def main():
         capacity_mib=int(options.get("cache_size_mib",32))
         if not 1<=capacity_mib<=128:
             raise ValueError("Cache size must be 1–128 MiB")
-        cache_test(reader,tracks,capacity_mib*1024*1024)
-        readahead_test(reader,tracks,capacity_mib*1024*1024)
+        cache=CachedReader(reader,capacity_mib*1024*1024)
+        ahead=ReadAhead(cache,tracks)
+        try:
+            from webdav import serve
+            files={f"/cd/Track {n:02d}.wav":VirtualWav(ahead,s,e) for n,s,e in tracks}
+            print("Read-only WebDAV prototype; keep the inserted CD unchanged.")
+            signal.signal(signal.SIGTERM,lambda *_: (_ for _ in ()).throw(KeyboardInterrupt()))
+            try:
+                serve(files)
+            except KeyboardInterrupt:
+                print("Stopping WebDAV")
+        finally:
+            ahead.close()
     finally:
         reader.close()
-    print("Hardware validation complete. No audio saved; no network service yet.")
-    signal.signal(signal.SIGTERM,lambda *_: exit(0))
-    while True:
-        signal.pause()
 
 if __name__=="__main__":
     main()
