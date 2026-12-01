@@ -47,7 +47,7 @@ class TimedReader:
         finally:
             self.metrics.add(label,time.monotonic()-t)
 
-def run(device,capacity,mode,Drive,Balanced,CachedReader,ReadAhead,VirtualWav):
+def run(device,capacity,mode,Drive,Balanced,CachedReader,ReadAhead,VirtualWav,scheduler="legacy"):
     from webdav import make_server
     drive=Drive(device)
     try:
@@ -71,9 +71,14 @@ def run(device,capacity,mode,Drive,Balanced,CachedReader,ReadAhead,VirtualWav):
         print(f"Benchmark phase: {'concurrent' if concurrent else 'serial'}; mode={mode}")
         reader=Drive(device) if mode=="fast" else Balanced(device,tracks[0][1])
         metrics=Metrics()
-        cache=CachedReader(TimedReader(reader,metrics),capacity)
-        cache.lock=TimedLock(cache.lock,metrics)
-        ahead=ReadAhead(cache,tracks)
+        print(f"Scheduler: {scheduler}")
+        if scheduler=="batched":
+            from scheduler import ScheduledReader
+            ahead=cache=ScheduledReader(TimedReader(reader,metrics),tracks,capacity,metrics)
+        else:
+            cache=CachedReader(TimedReader(reader,metrics),capacity)
+            cache.lock=TimedLock(cache.lock,metrics)
+            ahead=ReadAhead(cache,tracks)
         server=None
         worker=None
         try:
@@ -120,7 +125,8 @@ def run(device,capacity,mode,Drive,Balanced,CachedReader,ReadAhead,VirtualWav):
                     outcomes=[x.result() for x in (first,second,third)]
             else:
                 outcomes=[fetch(x) for x in ranges]
-            ahead.wait_idle()
+            if scheduler=="legacy":
+                ahead.wait_idle()
             metrics.report()
             print(f"Cache: hits={cache.hits}, misses={cache.misses}, evictions={cache.evictions}, peak_bytes={cache.peak*SECTOR}")
             print(f"Phase PCM integrity: {'PASS' if all(outcomes) else 'MISMATCH'}")
