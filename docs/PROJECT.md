@@ -107,3 +107,6 @@ User reported initial return from diagnostic mode failed because HA configuratio
 
 ## Virtual Audio CD 0.1.5 playback controls
 User confirmed Chrome web player pause effectively stops stream; resume functional but ~10 s audible latency. Resume-related log had range starting at PCM byte 44, immediate first data, but request attribution uncertain. Seek test audible latency ~1 s; actual HTTP 206 range=32810444-56048203 corresponds to 186 s (3:06) PCM offset, first data 0.091 s, proving direct byte-range seek in MA. May be cached; not a cold optical seek benchmark. Next test manual track skip and automatic transition with current Fast mode and native-rate FLAC player settings. No app changes.
+
+## Virtual Audio CD 0.1.5 manual track skipping
+User initially had only Track 01 in MA queue; adding Track 02 enabled Next. Manual skip succeeded with approximately four seconds until Track 02 audible; Track 01 audio stopped immediately rather than continuing through transition. Next test automatic transition with two adjacent tracks queued, preferably seek near end then allow natural completion. Current Fast/native-rate FLAC settings unchanged. No WebDAV timing log for this skip; cause of transition latency not established.
