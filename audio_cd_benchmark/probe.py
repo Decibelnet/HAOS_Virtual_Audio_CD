@@ -142,11 +142,64 @@ def direct_read():
         print(f"CLI PCM SHA256={hashlib.sha256(pcm).hexdigest()}")
         print(f"PCM comparison: {'EXACT little-endian match' if pcm == raw else 'MATCH after 16-bit byte swap' if pcm == swapped else 'MISMATCH'}")
 
+
+    # Persistent paranoia session, after direct and CLI handles have closed.
+    cdda = ctypes.CDLL(ctypes.util.find_library("cdio_cdda"))
+    para = ctypes.CDLL(ctypes.util.find_library("cdio_paranoia"))
+    def api(lib, name, result, *args):
+        f = getattr(lib, name)
+        f.restype, f.argtypes = result, args
+        return f
+    identify = api(cdda, "cdio_cddap_identify", ptr, ctypes.c_char_p, ctypes.c_int, ptr)
+    open_drive = api(cdda, "cdio_cddap_open", ctypes.c_int, ptr)
+    close_drive = api(cdda, "cdio_cddap_close", ctypes.c_int, ptr)
+    init = api(para, "cdio_paranoia_init", ptr, ptr)
+    free = api(para, "cdio_paranoia_free", None, ptr)
+    seek = api(para, "cdio_paranoia_seek", ctypes.c_int32, ptr, ctypes.c_int32, ctypes.c_int)
+    read_sector = api(para, "cdio_paranoia_read_limited", ptr, ptr, ptr, ctypes.c_int)
+    t = time.monotonic()
+    drive = identify(b"/dev/sr0", 0, None)
+    if not drive:
+        raise RuntimeError("Paranoia identify failed")
+    state = None
+    try:
+        if open_drive(drive) != 0:
+            raise RuntimeError("Paranoia open failed")
+        state = init(drive)
+        if not state:
+            raise RuntimeError("Paranoia init failed")
+        print(f"Persistent paranoia initialise: {time.monotonic()-t:.3f} s (default correction mode)")
+        failures = 0
+        for n, pos, digest, raw in interior + interior[:1]:
+            t = time.monotonic()
+            result = seek(state, pos, os.SEEK_SET)
+            if result < 0:
+                raise RuntimeError(f"Paranoia seek failed: {result}")
+            seek_elapsed = time.monotonic()-t
+            chunks = []
+            for i in range(32):
+                block = read_sector(state, None, 20)
+                if not block:
+                    raise RuntimeError(f"Paranoia read failed at {pos+i}")
+                chunks.append(ctypes.string_at(block, 2352))
+                if i == 0:
+                    first_elapsed = time.monotonic()-t
+            pcm = b"".join(chunks)
+            elapsed = time.monotonic()-t
+            match = pcm == raw
+            failures += not match
+            print(f"Paranoia track {n}: LSN={pos}, seek={seek_elapsed:.3f} s, first_sector={first_elapsed:.3f} s, total={elapsed:.3f} s, bytes={len(pcm)}, SHA256={hashlib.sha256(pcm).hexdigest()}, {'EXACT MATCH' if match else 'MISMATCH'}")
+        print(f"Persistent paranoia comparison: {'PASS' if not failures else 'FAIL'}")
+    finally:
+        if state:
+            free(state)
+        close_drive(drive)
+
 if "--direct-read" in sys.argv:
     direct_read()
     sys.exit(0)
 
-print("Audio CD Benchmark 0.1.3 — environment and direct read probe")
+print("Audio CD Benchmark 0.1.4 — environment and direct read probe")
 print(f"Architecture: {platform.machine()}")
 for path in ("/dev/sr0", "/dev/sg1"):
     try:
@@ -180,7 +233,7 @@ try:
 except Exception as exc:
     print(f"Python GStreamer bindings: FAIL ({exc})")
 try:
-    subprocess.run([sys.executable, __file__, "--direct-read"], timeout=150, check=True)
+    subprocess.run([sys.executable, __file__, "--direct-read"], timeout=240, check=True)
 except (subprocess.SubprocessError, OSError) as exc:
     print(f"Direct libcdio smoke test: FAIL ({exc})")
 print("Probe complete. Audio read into RAM only; no audio files saved. Stop the app when finished.")
