@@ -59,3 +59,6 @@ Separate virtual_audio_cd app created, with Fast default and Balanced configurat
 
 ## Virtual Audio CD 0.1.0 Fast hardware validation
 User confirmed successful build/install and startup with reading_mode fast. All 16 virtual WAV sizes and durations printed; startup self-test PASS (header, unaligned ranges, repeat, header/data boundary, EOF). Interior 32-sector SHA256 cca8bcac4b310be68cdb757467b6fb73ded2a268c09a1137ad8a83e3cfa39659. No audio persisted; no network service yet. Next: same version and disc, stop app, set reading_mode balanced, save and start; compare hash. This tests first-track sample only, not complete disc extraction or filesystem integration.
+
+## Virtual Audio CD 0.1.0 Balanced validation
+Same 16 tracks and all virtual WAV self-tests PASS. Identical interior SHA256 cca8bcac4b310be68cdb757467b6fb73ded2a268c09a1137ad8a83e3cfa39659 in both modes. 0.1.1 introduces serialised sector LRU, 32 MiB default configurable 1–128 MiB (PCM payload budget, excludes Python overhead), 8-sector miss groups, cache hit/repeat and forced eviction self-tests. Cache scoped to single disc session; no hot swap, background read-ahead, priority scheduler or network exposure yet. Hardware validation pending.
