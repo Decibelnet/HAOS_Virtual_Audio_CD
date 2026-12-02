@@ -79,7 +79,7 @@ def make_server(files, port=8765, host="0.0.0.0", metrics=None):
                     ET.SubElement(kind,DAV+"collection")
                 else:
                     ET.SubElement(prop,DAV+"getcontentlength").text=str(item.size)
-                    ET.SubElement(prop,DAV+"getcontenttype").text="audio/wav"
+                    ET.SubElement(prop,DAV+"getcontenttype").text=getattr(item,"content_type","audio/wav")
                     ET.SubElement(prop,DAV+"getetag").text='"'+hashlib.sha256((session+key).encode()).hexdigest()+'"'
                 ET.SubElement(prop,DAV+"getlastmodified").text=stamp
                 ET.SubElement(propstat,DAV+"status").text="HTTP/1.1 200 OK"
@@ -127,7 +127,7 @@ def make_server(files, port=8765, host="0.0.0.0", metrics=None):
                     return
             # Streaming reads stay bounded. Close after each response.
             self.send_response(status)
-            self.send_header("Content-Type","audio/wav")
+            self.send_header("Content-Type",getattr(item,"content_type","audio/wav"))
             self.send_header("Accept-Ranges","bytes")
             self.send_header("Content-Length",str(end-start+1))
             self.send_header("Last-Modified",stamp)
