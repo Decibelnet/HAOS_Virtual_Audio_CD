@@ -35,7 +35,7 @@ def load(disc_id,physical):
         if set(tracks)!={str(n) for n,_,_ in physical}:
             raise ValueError("Cached tracks mismatch")
         for meta in tracks.values():
-            if set(meta)!=FIELDS or not all(isinstance(v,str) for v in meta.values()) or not meta["title"] or not meta["album"]:
+            if set(meta) not in (FIELDS,FIELDS|{"release_id"}) or not all(isinstance(v,str) for v in meta.values()) or not meta["title"] or not meta["album"]:
                 raise ValueError("Invalid cached metadata")
         return {int(n):meta for n,meta in tracks.items()}
     except FileNotFoundError:
@@ -84,29 +84,34 @@ def retry_after(exc):
         except (ValueError,TypeError,OverflowError):
             return 0
 
-def resolve(disc_id,physical,cancel,deadline):
+def resolve(disc_id,physical,cancel,deadline,need_release=False):
     global last_request,not_before
     meta=load(disc_id,physical)
-    if meta is not None:
+    if meta is not None and (not need_release or all(m.get("release_id") for m in meta.values())):
         return meta,"cache hit"
+    fallback=meta
+    if fallback is not None:
+        print("Legacy metadata cache: refreshing release ID for artwork",flush=True)
     print(f"Metadata cache miss: {disc_id}",flush=True)
     delay=0
     for attempt in range(1,4):
         wait=max(delay,last_request+1.1-time.monotonic(),not_before-time.monotonic(),0)
         if time.monotonic()+wait>=deadline or cancel.wait(wait) or cancel.is_set():
-            return None,"lookup cancelled or retry exceeds deadline"
+            return fallback,"legacy cache fallback" if fallback else "lookup cancelled or retry exceeds deadline"
         remaining=deadline-time.monotonic()
         if remaining<0.5:
-            return None,"lookup deadline"
+            return fallback,"legacy cache fallback" if fallback else "lookup deadline"
         last_request=time.monotonic()
         print(f"MusicBrainz attempt {attempt}/3",flush=True)
         try:
             meta,reason=lookup_exact(disc_id,physical,timeout=min(5,remaining))
             if meta is not None:
                 save(disc_id,physical,meta)
-            return meta,reason
+            return (fallback,"legacy cache fallback") if meta is None and fallback else (meta,reason)
         except urllib.error.HTTPError as exc:
             if exc.code not in (429,500,502,503,504):
+                if fallback is not None:
+                    return fallback,"legacy cache fallback"
                 raise
             delay=max(2**attempt,retry_after(exc))
             not_before=max(not_before,time.monotonic()+delay)
@@ -115,4 +120,4 @@ def resolve(disc_id,physical,cancel,deadline):
             delay=2**attempt
             not_before=max(not_before,time.monotonic()+delay)
             print(f"Transient MusicBrainz error: {exc}; retry delay={delay}s",flush=True)
-    return None,"transient retries exhausted"
+    return fallback,"legacy cache fallback" if fallback else "transient retries exhausted"
