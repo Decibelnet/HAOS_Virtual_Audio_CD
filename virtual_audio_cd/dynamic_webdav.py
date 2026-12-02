@@ -68,7 +68,7 @@ class GuardedWav:
         if not self.session.valid.is_set() or not self.session.drive.valid.is_set():
             raise OSError("Disc session retired")
 
-def run(device,Drive,VirtualWav,capacity,tag_test=False,auto_metadata=False):
+def run(device,Drive,VirtualWav,capacity,tag_test=False,auto_metadata=False,auto_artwork=False):
     catalogue=Catalogue()
     stopping=Event()
     lock=Lock()
@@ -80,30 +80,42 @@ def run(device,Drive,VirtualWav,capacity,tag_test=False,auto_metadata=False):
     pending=None
     lookup_worker=None
     lookup_cancel=None
+    pending_meta=None
     def lookup(sid,disc_id,physical,cancel,deadline):
-        from metadata_cache import resolve
+        from metadata_cache import resolve,load
         try:
-            meta,reason=resolve(disc_id,physical,cancel,deadline)
+            meta,reason=resolve(disc_id,physical,cancel,deadline-5 if auto_artwork else deadline,need_release=auto_artwork)
         except Exception as exc:
-            meta,reason=None,f"{type(exc).__name__}: {exc}"
-        results.put((sid,meta,reason))
-    def publish(s,meta=None):
+            meta,reason=load(disc_id,physical),f"{type(exc).__name__}: {exc}"
+        results.put((sid,meta,reason,None,False if auto_artwork and meta else True))
+        if auto_artwork and meta:
+            artwork=None
+            try:
+                from artwork import front
+                artwork=front(meta,cancel,deadline)
+            except Exception as exc:
+                print(f"Artwork unavailable: {exc}",flush=True)
+            results.put((sid,meta,reason,artwork,True))
+    def publish(s,meta=None,artwork=None):
         from wav_metadata import TaggedWav,production_tags
         files={}
         for n,start,end in s.drive.tracks:
             wav=VirtualWav(s,start,end)
             if meta:
-                wav=TaggedWav(wav,production_tags(meta[n]))
+                wav=TaggedWav(wav,production_tags(meta[n],artwork))
             files[f"/cd/{s.id}/Track{n:02d}.wav"]=GuardedWav(s,wav)
         catalogue.publish(files)
+        if artwork:
+            print(f"Embedded front cover: {len(artwork[1])} bytes per WAV header",flush=True)
         print(f"Published session {s.id}: {len(files)} tracks; metadata={'MusicBrainz' if meta else 'generic'}",flush=True)
     server=make_server(catalogue,8765)
     worker=Thread(target=server.serve_forever,daemon=True)
     signal.signal(signal.SIGTERM,lambda *_:stopping.set())
     signal.signal(signal.SIGINT,lambda *_:stopping.set())
     def retire():
-        nonlocal session,pending
+        nonlocal session,pending,pending_meta
         pending=None
+        pending_meta=None
         if lookup_cancel is not None:
             lookup_cancel.set()
         if session is None:
@@ -138,19 +150,23 @@ def run(device,Drive,VirtualWav,capacity,tag_test=False,auto_metadata=False):
                     retire()
                 while True:
                     try:
-                        sid,meta,reason=results.get_nowait()
+                        sid,meta,reason,artwork,complete=results.get_nowait()
                     except Empty:
                         break
                     if session is not None and pending and sid==session.id and session.drive.valid.is_set():
                         print(f"Metadata {sid}: {reason}",flush=True)
-                        publish(session,meta)
-                        pending=None
+                        pending_meta=meta
+                        if complete:
+                            publish(session,meta,artwork)
+                            pending=None
+                            pending_meta=None
                 if session is not None and pending and time.monotonic()>=pending:
                     if lookup_cancel is not None:
                         lookup_cancel.set()
-                    print("Metadata lookup deadline; publishing generic tracks",flush=True)
-                    publish(session)
+                    print("Metadata/artwork deadline; publishing available metadata",flush=True)
+                    publish(session,pending_meta)
                     pending=None
+                    pending_meta=None
                 if status==4 and changed in (0,1) and session is None and time.monotonic()>=retry_at:
                     drive=None
                     try:
@@ -178,7 +194,7 @@ def run(device,Drive,VirtualWav,capacity,tag_test=False,auto_metadata=False):
                                     print("Previous metadata lookup still active; using generic tracks",flush=True)
                                     publish(session)
                                 else:
-                                    pending=time.monotonic()+18
+                                    pending=time.monotonic()+(23 if auto_artwork else 18)
                                     lookup_cancel=Event()
                                     lookup_worker=Thread(target=lookup,args=(session.id,disc_id,physical,lookup_cancel,pending),daemon=True)
                                     lookup_worker.start()
