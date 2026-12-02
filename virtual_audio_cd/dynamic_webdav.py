@@ -67,7 +67,7 @@ class GuardedWav:
         if not self.session.valid.is_set() or not self.session.drive.valid.is_set():
             raise OSError("Disc session retired")
 
-def run(device,Drive,VirtualWav,capacity):
+def run(device,Drive,VirtualWav,capacity,tag_test=False):
     catalogue=Catalogue()
     stopping=Event()
     lock=Lock()
@@ -120,6 +120,9 @@ def run(device,Drive,VirtualWav,capacity):
                         session=Session(guarded,capacity)
                         drive=None
                         files={f"/cd/{session.id}/Track {n:02d}.wav":GuardedWav(session,VirtualWav(session,s,e)) for n,s,e in guarded.tracks}
+                        if tag_test:
+                            from wav_metadata import test_files
+                            files={path:GuardedWav(session,wav) for path,wav in test_files(session,VirtualWav).items()}
                         catalogue.publish(files)
                         print(f"Published session {session.id}: {len(files)} tracks",flush=True)
                     except Exception as exc:
