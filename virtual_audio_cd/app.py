@@ -341,7 +341,7 @@ def main():
     mode=options.get("reading_mode","fast")
     scheduler=options.get("scheduler","legacy")
     device="/dev/sr0"
-    print(f"Virtual Audio CD 0.2.3 — mode={mode}")
+    print(f"Virtual Audio CD 0.2.4 — mode={mode}")
     if options.get("metadata_test",False):
         from metadata_diagnostic import run
         run(device)
@@ -378,7 +378,7 @@ def main():
         capacity=int(options.get("cache_size_mib",32))
         if not 1<=capacity<=128:
             raise ValueError("Cache size must be 1–128 MiB")
-        run(device,Drive,VirtualWav,capacity*1024*1024,tag_test=options.get("wav_tag_test",False))
+        run(device,Drive,VirtualWav,capacity*1024*1024,tag_test=options.get("wav_tag_test",False),auto_metadata=options.get("auto_metadata",False))
         return
     drive=Drive(device)
     tracks=drive.tracks
