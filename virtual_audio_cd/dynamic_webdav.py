@@ -59,6 +59,7 @@ class GuardedWav:
         self.session=session
         self.wav=wav
         self.size=wav.size
+        self.content_type=getattr(wav,"content_type","audio/wav")
     def read_at(self,offset,count):
         self.check()
         data=self.wav.read_at(offset,count)
@@ -67,6 +68,17 @@ class GuardedWav:
     def check(self):
         if not self.session.valid.is_set() or not self.session.drive.valid.is_set():
             raise OSError("Disc session retired")
+
+class VirtualImage:
+    """Immutable image bytes served through the same session guard as audio."""
+    def __init__(self,kind,data):
+        self.content_type=kind
+        self.data=data
+        self.size=len(data)
+    def read_at(self,offset,count):
+        if offset<0 or count<0:
+            raise ValueError("Negative range")
+        return self.data[offset:offset+count]
 
 def run(device,Drive,VirtualWav,capacity,tag_test=False,auto_metadata=False,auto_artwork=False):
     catalogue=Catalogue()
@@ -104,10 +116,16 @@ def run(device,Drive,VirtualWav,capacity,tag_test=False,auto_metadata=False,auto
             if meta:
                 wav=TaggedWav(wav,production_tags(meta[n],artwork))
             files[f"/cd/{s.id}/Track{n:02d}.wav"]=GuardedWav(s,wav)
+        if artwork:
+            kind,data=artwork
+            filename="folder.jpg" if kind=="image/jpeg" else "folder.png"
+            path=f"/cd/{s.id}/{filename}"
+            files[path]=GuardedWav(s,VirtualImage(kind,data))
+            print(f"Published virtual artwork: {path}; {kind}; {len(data)} bytes",flush=True)
         catalogue.publish(files)
         if artwork:
             print(f"Embedded front cover: {len(artwork[1])} bytes per WAV header",flush=True)
-        print(f"Published session {s.id}: {len(files)} tracks; metadata={'MusicBrainz' if meta else 'generic'}",flush=True)
+        print(f"Published session {s.id}: {len(s.drive.tracks)} tracks; metadata={'MusicBrainz' if meta else 'generic'}",flush=True)
     server=make_server(catalogue,8765)
     worker=Thread(target=server.serve_forever,daemon=True)
     signal.signal(signal.SIGTERM,lambda *_:stopping.set())
