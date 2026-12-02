@@ -3,6 +3,7 @@ import os
 import fcntl
 import signal
 import time
+from queue import Queue, Empty
 from threading import Event, Thread, Lock
 from disc_state import CDROM_DRIVE_STATUS, CDROM_MEDIA_CHANGED, CDSL_CURRENT, STATES
 from disc_session import Session
@@ -67,7 +68,7 @@ class GuardedWav:
         if not self.session.valid.is_set() or not self.session.drive.valid.is_set():
             raise OSError("Disc session retired")
 
-def run(device,Drive,VirtualWav,capacity,tag_test=False):
+def run(device,Drive,VirtualWav,capacity,tag_test=False,auto_metadata=False):
     catalogue=Catalogue()
     stopping=Event()
     lock=Lock()
@@ -75,12 +76,33 @@ def run(device,Drive,VirtualWav,capacity,tag_test=False):
     session=None
     previous=None
     retry_at=0
+    results=Queue()
+    pending=None
+    lookup_worker=None
+    def lookup(sid,disc_id,physical):
+        from metadata_diagnostic import lookup_exact
+        try:
+            meta,reason=lookup_exact(disc_id,physical)
+        except Exception as exc:
+            meta,reason=None,f"{type(exc).__name__}: {exc}"
+        results.put((sid,meta,reason))
+    def publish(s,meta=None):
+        from wav_metadata import TaggedWav,production_tags
+        files={}
+        for n,start,end in s.drive.tracks:
+            wav=VirtualWav(s,start,end)
+            if meta:
+                wav=TaggedWav(wav,production_tags(meta[n]))
+            files[f"/cd/{s.id}/Track{n:02d}.wav"]=GuardedWav(s,wav)
+        catalogue.publish(files)
+        print(f"Published session {s.id}: {len(files)} tracks; metadata={'MusicBrainz' if meta else 'generic'}",flush=True)
     server=make_server(catalogue,8765)
     worker=Thread(target=server.serve_forever,daemon=True)
     signal.signal(signal.SIGTERM,lambda *_:stopping.set())
     signal.signal(signal.SIGINT,lambda *_:stopping.set())
     def retire():
-        nonlocal session
+        nonlocal session,pending
+        pending=None
         if session is None:
             return
         s=session
@@ -111,6 +133,19 @@ def run(device,Drive,VirtualWav,capacity,tag_test=False):
                 previous=status
                 if session is not None and not session.drive.valid.is_set():
                     retire()
+                while True:
+                    try:
+                        sid,meta,reason=results.get_nowait()
+                    except Empty:
+                        break
+                    if session is not None and pending and sid==session.id and session.drive.valid.is_set():
+                        print(f"Metadata {sid}: {reason}",flush=True)
+                        publish(session,meta)
+                        pending=None
+                if session is not None and pending and time.monotonic()>=pending:
+                    print("Metadata lookup deadline; publishing generic tracks",flush=True)
+                    publish(session)
+                    pending=None
                 if status==4 and changed in (0,1) and session is None and time.monotonic()>=retry_at:
                     drive=None
                     try:
@@ -123,8 +158,33 @@ def run(device,Drive,VirtualWav,capacity,tag_test=False):
                         if tag_test:
                             from wav_metadata import test_files
                             files={path:GuardedWav(session,wav) for path,wav in test_files(session,VirtualWav).items()}
-                        catalogue.publish(files)
-                        print(f"Published session {session.id}: {len(files)} tracks",flush=True)
+                        if auto_metadata and not tag_test:
+                            from metadata_diagnostic import identify
+                            try:
+                                with lock:
+                                    guarded.check()
+                                    disc_id,first,last,leadout,offsets=identify(device,full=True)
+                                    guarded.check()
+                                physical=list(guarded.tracks)
+                                expected=[(n,offsets[n-first]-150,(offsets[n-first+1] if n<last else leadout)-150) for n in range(first,last+1)]
+                                if expected!=physical:
+                                    raise ValueError("Physical TOC differs from libdiscid TOC")
+                                if lookup_worker is not None and lookup_worker.is_alive():
+                                    print("Previous metadata lookup still active; using generic tracks",flush=True)
+                                    publish(session)
+                                else:
+                                    pending=time.monotonic()+10
+                                    lookup_worker=Thread(target=lookup,args=(session.id,disc_id,physical),daemon=True)
+                                    lookup_worker.start()
+                                    print(f"Metadata lookup started: {session.id}",flush=True)
+                            except Exception as exc:
+                                if not guarded.valid.is_set():
+                                    raise
+                                print(f"Metadata identification unavailable: {exc}",flush=True)
+                                publish(session)
+                        else:
+                            catalogue.publish(files)
+                            print(f"Published session {session.id}: {len(files)} tracks",flush=True)
                     except Exception as exc:
                         if drive is not None:
                             drive.close()
