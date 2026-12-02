@@ -6,7 +6,7 @@ import urllib.request
 import urllib.error
 import urllib.parse
 
-def identify(device):
+def identify(device, full=False):
     lib=C.CDLL(ctypes.util.find_library("discid") or "libdiscid.so.0")
     def bind(name,result,*args):
         f=getattr(lib,name)
@@ -29,7 +29,7 @@ def identify(device):
         offsets=[offset(handle,n) for n in range(first,last+1)]
         print(f"Disc ID: {disc_id}; first={first}; last={last}; leadout={leadout}")
         print(f"TOC offsets: {offsets}")
-        return disc_id,last-first+1
+        return (disc_id,first,last,leadout,offsets) if full else (disc_id,last-first+1)
     finally:
         bind("discid_free",None,p)(handle)
 
@@ -78,3 +78,44 @@ def run(device):
         print(f"Metadata diagnostic failed: {type(exc).__name__}: {exc}")
     finally:
         print("Metadata diagnostic complete; no audio saved")
+
+def lookup_exact(disc_id,physical):
+    """Select only one exact medium with matching positions and durations."""
+    query=urllib.parse.urlencode({"fmt":"json","inc":"recordings+artist-credits","cdstubs":"no"})
+    url=f"https://musicbrainz.org/ws/2/discid/{urllib.parse.quote(disc_id,safe='')}?{query}"
+    req=urllib.request.Request(url,headers={"User-Agent":"HAOS-Virtual-Audio-CD/0.2.4 (https://github.com/Decibelnet/HAOS_Virtual_Audio_CD)","Accept":"application/json"})
+    try:
+        with urllib.request.urlopen(req,timeout=8) as response:
+            raw=response.read(8*1024*1024+1)
+    except urllib.error.HTTPError as exc:
+        if exc.code==404:
+            return None,"no exact match"
+        raise
+    if len(raw)>8*1024*1024:
+        raise ValueError("MusicBrainz response exceeds limit")
+    matches=[]
+    for release in json.loads(raw).get("releases",[]):
+        for medium in release.get("media",[]):
+            if any(d.get("id")==disc_id for d in medium.get("discs",[])):
+                matches.append((release,medium))
+    if len(matches)!=1:
+        return None,f"{len(matches)} exact matching media"
+    release,medium=matches[0]
+    tracks=medium.get("tracks",[])
+    if len(tracks)!=len(physical):
+        return None,"track count mismatch"
+    result={}
+    for (n,s,e),track in zip(physical,tracks):
+        if track.get("position")!=n:
+            return None,"track position mismatch"
+        duration=track.get("length")
+        if duration is not None and abs(duration-(e-s)*1000/75)>2000:
+            return None,"track duration mismatch"
+        rec=track.get("recording",{})
+        title=track.get("title") or rec.get("title")
+        if not title or not release.get("title"):
+            return None,"missing title"
+        result[n]={"title":title,"artist":credit(track) if track.get("artist-credit") else credit(rec),
+                   "album":release["title"],"album_artist":credit(release),"date":release.get("date") or "",
+                   "track":f"{n}/{len(physical)}","disc":str(medium.get("position") or 1)}
+    return result,"unique exact match"
