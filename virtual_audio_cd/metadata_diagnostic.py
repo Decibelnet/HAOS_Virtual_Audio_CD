@@ -79,13 +79,13 @@ def run(device):
     finally:
         print("Metadata diagnostic complete; no audio saved")
 
-def lookup_exact(disc_id,physical):
+def lookup_exact(disc_id,physical,timeout=8):
     """Select only one exact medium with matching positions and durations."""
     query=urllib.parse.urlencode({"fmt":"json","inc":"recordings+artist-credits","cdstubs":"no"})
     url=f"https://musicbrainz.org/ws/2/discid/{urllib.parse.quote(disc_id,safe='')}?{query}"
-    req=urllib.request.Request(url,headers={"User-Agent":"HAOS-Virtual-Audio-CD/0.2.4 (https://github.com/Decibelnet/HAOS_Virtual_Audio_CD)","Accept":"application/json"})
+    req=urllib.request.Request(url,headers={"User-Agent":"HAOS-Virtual-Audio-CD/0.2.5 (https://github.com/Decibelnet/HAOS_Virtual_Audio_CD)","Accept":"application/json"})
     try:
-        with urllib.request.urlopen(req,timeout=8) as response:
+        with urllib.request.urlopen(req,timeout=timeout) as response:
             raw=response.read(8*1024*1024+1)
     except urllib.error.HTTPError as exc:
         if exc.code==404:
