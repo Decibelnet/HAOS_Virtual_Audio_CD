@@ -341,7 +341,12 @@ def main():
     mode=options.get("reading_mode","fast")
     scheduler=options.get("scheduler","legacy")
     device="/dev/sr0"
-    print(f"Virtual Audio CD 0.1.9 — mode={mode}")
+    print(f"Virtual Audio CD 0.2.0 — mode={mode}")
+    if options.get("session_test",False):
+        from disc_session import run
+        capacity=int(options.get("cache_size_mib",32))*1024*1024
+        run(device,Drive,capacity)
+        return
     if options.get("disc_state_test",False):
         from disc_state import run
         run(device,Drive)
