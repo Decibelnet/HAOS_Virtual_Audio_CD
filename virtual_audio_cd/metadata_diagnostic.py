@@ -83,7 +83,7 @@ def lookup_exact(disc_id,physical,timeout=8):
     """Select only one exact medium with matching positions and durations."""
     query=urllib.parse.urlencode({"fmt":"json","inc":"recordings+artist-credits","cdstubs":"no"})
     url=f"https://musicbrainz.org/ws/2/discid/{urllib.parse.quote(disc_id,safe='')}?{query}"
-    req=urllib.request.Request(url,headers={"User-Agent":"HAOS-Virtual-Audio-CD/0.2.5 (https://github.com/Decibelnet/HAOS_Virtual_Audio_CD)","Accept":"application/json"})
+    req=urllib.request.Request(url,headers={"User-Agent":"HAOS-Virtual-Audio-CD/0.2.6 (https://github.com/Decibelnet/HAOS_Virtual_Audio_CD)","Accept":"application/json"})
     try:
         with urllib.request.urlopen(req,timeout=timeout) as response:
             raw=response.read(8*1024*1024+1)
@@ -117,5 +117,5 @@ def lookup_exact(disc_id,physical,timeout=8):
             return None,"missing title"
         result[n]={"title":title,"artist":credit(track) if track.get("artist-credit") else credit(rec),
                    "album":release["title"],"album_artist":credit(release),"date":release.get("date") or "",
-                   "track":f"{n}/{len(physical)}","disc":str(medium.get("position") or 1)}
+                   "track":f"{n}/{len(physical)}","disc":str(medium.get("position") or 1),"release_id":release.get("id") or ""}
     return result,"unique exact match"
