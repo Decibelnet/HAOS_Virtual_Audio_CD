@@ -10,7 +10,7 @@ import hashlib
 DAV="{DAV:}"
 ET.register_namespace("D","DAV:")
 
-def make_server(files, port=8765, host="0.0.0.0", metrics=None):
+def make_server(files, port=8765, host="0.0.0.0", metrics=None, handler_factory=None):
     stamp=formatdate(time.time(),usegmt=True)
     session=str(time.time_ns())
     class Handler(BaseHTTPRequestHandler):
@@ -93,8 +93,9 @@ def make_server(files, port=8765, host="0.0.0.0", metrics=None):
             self.send_file(False)
         def do_GET(self):
             self.send_file(True)
-        def send_file(self,body):
-            item=self.resource()
+        def send_file(self,body,item=None):
+            if item is None:
+                item=self.resource()
             if item is None:
                 self.empty(404)
                 return
@@ -142,7 +143,7 @@ def make_server(files, port=8765, host="0.0.0.0", metrics=None):
             sent=0
             begun=time.monotonic()
             first=None
-            print(f"WebDAV GET {self.path}: range={requested}-{end}, size={size}",flush=True)
+            print(f"WebDAV GET {self.path_key()}: range={requested}-{end}, size={size}",flush=True)
             try:
                 while start<=end:
                     count=min(65536,end-start+1)
@@ -154,7 +155,7 @@ def make_server(files, port=8765, host="0.0.0.0", metrics=None):
                         raise OSError("Short virtual WAV read")
                     if first is None:
                         first=time.monotonic()-begun
-                        print(f"WebDAV first data {self.path}: {first:.3f}s",flush=True)
+                        print(f"WebDAV first data {self.path_key()}: {first:.3f}s",flush=True)
                     t=time.monotonic() if metrics else 0
                     self.wfile.write(data)
                     if metrics:
@@ -162,16 +163,16 @@ def make_server(files, port=8765, host="0.0.0.0", metrics=None):
                     sent+=count
                     start+=count
             except (BrokenPipeError,ConnectionResetError) as exc:
-                print(f"WebDAV client disconnected {self.path}: sent={sent}/{end-requested+1}, elapsed={time.monotonic()-begun:.3f}s",flush=True)
+                print(f"WebDAV client disconnected {self.path_key()}: sent={sent}/{end-requested+1}, elapsed={time.monotonic()-begun:.3f}s",flush=True)
             except (OSError,ValueError) as exc:
-                print(f"WebDAV stream error {self.path}: sent={sent}, {exc}",flush=True)
+                print(f"WebDAV stream error {self.path_key()}: sent={sent}, {exc}",flush=True)
             else:
-                print(f"WebDAV transfer complete {self.path}: sent={sent}, elapsed={time.monotonic()-begun:.3f}s",flush=True)
+                print(f"WebDAV transfer complete {self.path_key()}: sent={sent}, elapsed={time.monotonic()-begun:.3f}s",flush=True)
     class Server(ThreadingHTTPServer):
         daemon_threads=False
         block_on_close=True
         allow_reuse_address=True
-    return Server((host,port),Handler)
+    return Server((host,port),handler_factory(Handler) if handler_factory else Handler)
 
 def serve(files, port=8765):
     with make_server(files,port) as httpd:
