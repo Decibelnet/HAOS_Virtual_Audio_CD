@@ -59,7 +59,7 @@ def test_files(session,VirtualWav):
         files[f"/cd/{session.id}/MetadataTest{i}.wav"]=wav
     return files
 
-def production_tags(meta):
+def production_tags(meta,artwork=None):
     values={b"TIT2":meta["title"],b"TPE1":meta["artist"],b"TPE2":meta["album_artist"],
             b"TALB":meta["album"],b"TRCK":meta["track"],b"TPOS":meta["disc"],b"TDRC":meta["date"]}
     frames=b""
@@ -68,4 +68,8 @@ def production_tags(meta):
             continue
         data=b"\x03"+str(value).encode("utf-8")
         frames+=key+syncsafe(len(data))+b"\0\0"+data
+    if artwork:
+        kind,image=artwork
+        data=b"\x03"+kind.encode("ascii")+b"\0\x03\0"+image
+        frames+=b"APIC"+syncsafe(len(data))+b"\0\0"+data
     return chunk(b"id3 ",b"ID3\x04\x00\x00"+syncsafe(len(frames))+frames)
