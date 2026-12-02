@@ -80,8 +80,12 @@ class VirtualImage:
             raise ValueError("Negative range")
         return self.data[offset:offset+count]
 
-def run(device,Drive,VirtualWav,capacity,tag_test=False,auto_metadata=False,auto_artwork=False):
+def run(device,Drive,VirtualWav,capacity,tag_test=False,auto_metadata=False,auto_artwork=False,protocol="webdav",sonic_username="",sonic_password=""):
     catalogue=Catalogue()
+    sonic=None
+    if protocol=="opensubsonic":
+        from opensubsonic import SonicCatalogue,server as sonic_server
+        sonic=SonicCatalogue()
     stopping=Event()
     lock=Lock()
     fd=None
@@ -123,10 +127,12 @@ def run(device,Drive,VirtualWav,capacity,tag_test=False,auto_metadata=False,auto
             files[path]=GuardedWav(s,VirtualImage(kind,data))
             print(f"Published virtual artwork: {path}; {kind}; {len(data)} bytes",flush=True)
         catalogue.publish(files)
+        if sonic is not None:
+            sonic.publish(s,meta,artwork,files)
         if artwork:
             print(f"Embedded front cover: {len(artwork[1])} bytes per WAV header",flush=True)
         print(f"Published session {s.id}: {len(s.drive.tracks)} tracks; metadata={'MusicBrainz' if meta else 'generic'}",flush=True)
-    server=make_server(catalogue,8765)
+    server=sonic_server(sonic,sonic_username,sonic_password) if sonic is not None else make_server(catalogue,8765)
     worker=Thread(target=server.serve_forever,daemon=True)
     signal.signal(signal.SIGTERM,lambda *_:stopping.set())
     signal.signal(signal.SIGINT,lambda *_:stopping.set())
@@ -142,12 +148,14 @@ def run(device,Drive,VirtualWav,capacity,tag_test=False,auto_metadata=False,auto
         s.valid.clear()
         s.drive.valid.clear()
         catalogue.publish({})
+        if sonic is not None:
+            sonic.clear()
         print(f"Withdrawn session {s.id}",flush=True)
         s.close()
         print(f"Retired session {s.id}: cache sectors={len(s.reader.cache)}, worker stopped={not s.reader.worker.is_alive()}",flush=True)
         session=None
     worker.start()
-    print("Dynamic WebDAV ready: /cd/; Fast/adaptive; empty until disc detected",flush=True)
+    print(f"Dynamic {protocol} ready: port=8765; Fast/adaptive; empty until disc detected",flush=True)
     try:
         while not stopping.is_set():
             begun=time.monotonic()
@@ -222,6 +230,8 @@ def run(device,Drive,VirtualWav,capacity,tag_test=False,auto_metadata=False,auto
                                     raise
                                 print(f"Metadata identification unavailable: {exc}",flush=True)
                                 publish(session)
+                        elif sonic is not None:
+                            publish(session)
                         else:
                             catalogue.publish(files)
                             print(f"Published session {session.id}: {len(files)} tracks",flush=True)
@@ -246,4 +256,4 @@ def run(device,Drive,VirtualWav,capacity,tag_test=False,auto_metadata=False,auto
         server.server_close()
         if fd is not None:
             os.close(fd)
-        print("Dynamic WebDAV stopped",flush=True)
+        print(f"Dynamic {protocol} stopped",flush=True)
