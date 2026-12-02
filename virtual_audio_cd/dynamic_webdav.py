@@ -79,10 +79,11 @@ def run(device,Drive,VirtualWav,capacity,tag_test=False,auto_metadata=False):
     results=Queue()
     pending=None
     lookup_worker=None
-    def lookup(sid,disc_id,physical):
-        from metadata_diagnostic import lookup_exact
+    lookup_cancel=None
+    def lookup(sid,disc_id,physical,cancel,deadline):
+        from metadata_cache import resolve
         try:
-            meta,reason=lookup_exact(disc_id,physical)
+            meta,reason=resolve(disc_id,physical,cancel,deadline)
         except Exception as exc:
             meta,reason=None,f"{type(exc).__name__}: {exc}"
         results.put((sid,meta,reason))
@@ -103,6 +104,8 @@ def run(device,Drive,VirtualWav,capacity,tag_test=False,auto_metadata=False):
     def retire():
         nonlocal session,pending
         pending=None
+        if lookup_cancel is not None:
+            lookup_cancel.set()
         if session is None:
             return
         s=session
@@ -143,6 +146,8 @@ def run(device,Drive,VirtualWav,capacity,tag_test=False,auto_metadata=False):
                         publish(session,meta)
                         pending=None
                 if session is not None and pending and time.monotonic()>=pending:
+                    if lookup_cancel is not None:
+                        lookup_cancel.set()
                     print("Metadata lookup deadline; publishing generic tracks",flush=True)
                     publish(session)
                     pending=None
@@ -173,8 +178,9 @@ def run(device,Drive,VirtualWav,capacity,tag_test=False,auto_metadata=False):
                                     print("Previous metadata lookup still active; using generic tracks",flush=True)
                                     publish(session)
                                 else:
-                                    pending=time.monotonic()+10
-                                    lookup_worker=Thread(target=lookup,args=(session.id,disc_id,physical),daemon=True)
+                                    pending=time.monotonic()+18
+                                    lookup_cancel=Event()
+                                    lookup_worker=Thread(target=lookup,args=(session.id,disc_id,physical,lookup_cancel,pending),daemon=True)
                                     lookup_worker.start()
                                     print(f"Metadata lookup started: {session.id}",flush=True)
                             except Exception as exc:
