@@ -1,0 +1,80 @@
+"""One-shot MusicBrainz exact disc-ID lookup; no audio extraction."""
+import ctypes as C
+import ctypes.util
+import json
+import urllib.request
+import urllib.error
+import urllib.parse
+
+def identify(device):
+    lib=C.CDLL(ctypes.util.find_library("discid") or "libdiscid.so.0")
+    def bind(name,result,*args):
+        f=getattr(lib,name)
+        f.restype,f.argtypes=result,args
+        return f
+    p=C.c_void_p
+    handle=bind("discid_new",p)()
+    if not handle:
+        raise OSError("libdiscid allocation failed")
+    try:
+        read=bind("discid_read_sparse",C.c_int,p,C.c_char_p,C.c_uint)
+        if not read(handle,device.encode(),0):
+            msg=bind("discid_get_error_msg",C.c_char_p,p)(handle)
+            raise OSError(msg.decode(errors="replace") if msg else "TOC read failed")
+        disc_id=bind("discid_get_id",C.c_char_p,p)(handle).decode()
+        first=bind("discid_get_first_track_num",C.c_int,p)(handle)
+        last=bind("discid_get_last_track_num",C.c_int,p)(handle)
+        leadout=bind("discid_get_sectors",C.c_int,p)(handle)
+        offset=bind("discid_get_track_offset",C.c_int,p,C.c_int)
+        offsets=[offset(handle,n) for n in range(first,last+1)]
+        print(f"Disc ID: {disc_id}; first={first}; last={last}; leadout={leadout}")
+        print(f"TOC offsets: {offsets}")
+        return disc_id,last-first+1
+    finally:
+        bind("discid_free",None,p)(handle)
+
+def credit(obj):
+    return "".join(x.get("name",x.get("artist",{}).get("name",""))+x.get("joinphrase","")
+                   for x in obj.get("artist-credit",[])) or "[unknown]"
+
+def run(device):
+    print("MusicBrainz exact disc identification diagnostic; no WebDAV")
+    try:
+        disc_id,count=identify(device)
+        query=urllib.parse.urlencode({"fmt":"json","inc":"recordings+artist-credits","cdstubs":"no"})
+        url=f"https://musicbrainz.org/ws/2/discid/{urllib.parse.quote(disc_id,safe='')}?{query}"
+        req=urllib.request.Request(url,headers={"User-Agent":"HAOS-Virtual-Audio-CD/0.2.2 (https://github.com/Decibelnet/HAOS_Virtual_Audio_CD)","Accept":"application/json"})
+        print("Querying MusicBrainz for exact disc ID")
+        try:
+            with urllib.request.urlopen(req,timeout=20) as response:
+                raw=response.read(8*1024*1024+1)
+            if len(raw)>8*1024*1024:
+                raise ValueError("MusicBrainz response exceeds diagnostic limit")
+            result=json.loads(raw)
+        except urllib.error.HTTPError as exc:
+            if exc.code==404:
+                print("NO EXACT MATCH: disc ID not associated with a release")
+                return
+            raise
+        releases=result.get("releases",[])
+        print(f"MusicBrainz releases returned: {len(releases)}")
+        candidates=0
+        for release in releases:
+            for medium in release.get("media",[]):
+                if not any(d.get("id")==disc_id for d in medium.get("discs",[])):
+                    continue
+                candidates+=1
+                print(f"Candidate {candidates}: {release.get('title')} | {credit(release)} | date={release.get('date')} | country={release.get('country')} | release={release.get('id')} | disc={medium.get('position')}")
+                tracks=medium.get("tracks",[])
+                print(f"Track count: {len(tracks)} (physical={count})")
+                for track in tracks:
+                    rec=track.get("recording",{})
+                    artist=credit(track) if track.get("artist-credit") else credit(rec)
+                    print(f"  {track.get('number')}: {track.get('title',rec.get('title'))} | {artist} | length_ms={track.get('length')}")
+        print(f"Exact matching media: {candidates}; no automatic selection")
+        if not candidates:
+            print("No verified matching medium in response; retain generic metadata")
+    except Exception as exc:
+        print(f"Metadata diagnostic failed: {type(exc).__name__}: {exc}")
+    finally:
+        print("Metadata diagnostic complete; no audio saved")
