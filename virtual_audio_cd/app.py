@@ -341,7 +341,7 @@ def main():
     mode=options.get("reading_mode","fast")
     scheduler=options.get("scheduler","legacy")
     device="/dev/sr0"
-    print(f"Virtual Audio CD 0.2.6 — mode={mode}")
+    print(f"Virtual Audio CD 0.2.7 — mode={mode}")
     if options.get("metadata_test",False):
         from metadata_diagnostic import run
         run(device)
