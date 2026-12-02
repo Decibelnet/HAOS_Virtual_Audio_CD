@@ -341,7 +341,7 @@ def main():
     mode=options.get("reading_mode","fast")
     scheduler=options.get("scheduler","legacy")
     device="/dev/sr0"
-    print(f"Virtual Audio CD 0.2.7 — mode={mode}")
+    print(f"Virtual Audio CD 0.2.8 — mode={mode}")
     if options.get("metadata_test",False):
         from metadata_diagnostic import run
         run(device)
@@ -371,14 +371,17 @@ def main():
         signal.signal(signal.SIGTERM,lambda *_: exit(0))
         while True:
             signal.pause()
-    if options.get("dynamic_webdav",False):
+    protocol=options.get("presentation_protocol","webdav")
+    if protocol=="opensubsonic" and options.get("wav_tag_test",False):
+        raise ValueError("WAV tag test requires WebDAV")
+    if options.get("dynamic_webdav",False) or protocol=="opensubsonic":
         if mode!="fast" or scheduler!="adaptive":
             raise ValueError("Dynamic WebDAV requires Fast/adaptive")
         from dynamic_webdav import run
         capacity=int(options.get("cache_size_mib",32))
         if not 1<=capacity<=128:
             raise ValueError("Cache size must be 1–128 MiB")
-        run(device,Drive,VirtualWav,capacity*1024*1024,tag_test=options.get("wav_tag_test",False),auto_metadata=options.get("auto_metadata",False),auto_artwork=options.get("auto_artwork",False))
+        run(device,Drive,VirtualWav,capacity*1024*1024,tag_test=options.get("wav_tag_test",False),auto_metadata=options.get("auto_metadata",False),auto_artwork=options.get("auto_artwork",False),protocol=protocol,sonic_username=options.get("sonic_username",""),sonic_password=options.get("sonic_password",""))
         return
     drive=Drive(device)
     tracks=drive.tracks
