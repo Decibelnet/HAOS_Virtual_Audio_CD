@@ -22,7 +22,9 @@ def make_server(files, port=8765, host="0.0.0.0", metrics=None):
             return unquote(urlsplit(self.path).path)
         def resource(self):
             path=self.path_key()
-            return files.get(path)
+            return self.snapshot().get(path)
+        def snapshot(self):
+            return files.snapshot() if hasattr(files,"snapshot") else files
         def empty(self,status,headers=()):
             self.send_response(status)
             for key,value in headers:
@@ -46,7 +48,15 @@ def make_server(files, port=8765, host="0.0.0.0", metrics=None):
                 self.close_connection=True
                 self.empty(400)
                 return
-            if path not in ("/","/cd","/cd/") and path not in files:
+            snapshot=self.snapshot()
+            dirs={"/","/cd/"}
+            for key in snapshot:
+                parts=key.strip("/").split("/")
+                for i in range(1,len(parts)):
+                    dirs.add("/"+"/".join(parts[:i])+"/")
+            if path.rstrip("/")+"/" in dirs:
+                path=path.rstrip("/")+"/"
+            if path not in dirs and path not in snapshot:
                 self.empty(404)
                 return
             if depth not in ("0","1"):
@@ -54,13 +64,11 @@ def make_server(files, port=8765, host="0.0.0.0", metrics=None):
                 return
             paths=[path]
             if depth=="1":
-                if path=="/":
-                    paths.append("/cd/")
-                elif path in ("/cd","/cd/"):
-                    paths.extend(files)
+                if path in dirs:
+                    paths.extend(sorted(k for k in dirs.union(snapshot) if k!=path and k.startswith(path) and "/" not in k[len(path):].rstrip("/")))
             root=ET.Element(DAV+"multistatus")
             for key in paths:
-                item=files.get(key)
+                item=snapshot.get(key)
                 res=ET.SubElement(root,DAV+"response")
                 ET.SubElement(res,DAV+"href").text=quote("/cd/" if key=="/cd" else key,safe="/")
                 propstat=ET.SubElement(res,DAV+"propstat")
@@ -88,6 +96,12 @@ def make_server(files, port=8765, host="0.0.0.0", metrics=None):
         def send_file(self,body):
             item=self.resource()
             if item is None:
+                self.empty(404)
+                return
+            try:
+                if hasattr(item,"check"):
+                    item.check()
+            except OSError:
                 self.empty(404)
                 return
             size=item.size
