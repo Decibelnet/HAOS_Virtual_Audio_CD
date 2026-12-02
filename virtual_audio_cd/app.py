@@ -341,7 +341,13 @@ def main():
     mode=options.get("reading_mode","fast")
     scheduler=options.get("scheduler","legacy")
     device="/dev/sr0"
-    print(f"Virtual Audio CD 0.2.1 — mode={mode}")
+    print(f"Virtual Audio CD 0.2.2 — mode={mode}")
+    if options.get("metadata_test",False):
+        from metadata_diagnostic import run
+        run(device)
+        signal.signal(signal.SIGTERM,lambda *_: exit(0))
+        while True:
+            signal.pause()
     if options.get("session_test",False):
         from disc_session import run
         capacity=int(options.get("cache_size_mib",32))*1024*1024
