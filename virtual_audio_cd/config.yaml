@@ -1,5 +1,5 @@
 name: Virtual Audio CD
-version: "0.1.9"
+version: "0.2.0"
 slug: virtual_audio_cd
 description: Live physical audio CD virtual WAV reader via WebDAV
 url: https://github.com/Decibelnet/HAOS_Virtual_Audio_CD
@@ -21,6 +21,7 @@ options:
   integrity_test: false
   concurrent_test: false
   disc_state_test: false
+  session_test: false
   scheduler: legacy
 schema:
   reading_mode: list(fast|balanced)
@@ -28,4 +29,5 @@ schema:
   integrity_test: bool
   concurrent_test: bool
   disc_state_test: bool
+  session_test: bool
   scheduler: list(legacy|batched|adaptive)
