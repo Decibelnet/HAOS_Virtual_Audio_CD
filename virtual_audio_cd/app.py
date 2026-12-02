@@ -341,7 +341,7 @@ def main():
     mode=options.get("reading_mode","fast")
     scheduler=options.get("scheduler","legacy")
     device="/dev/sr0"
-    print(f"Virtual Audio CD 0.2.0 — mode={mode}")
+    print(f"Virtual Audio CD 0.2.1 — mode={mode}")
     if options.get("session_test",False):
         from disc_session import run
         capacity=int(options.get("cache_size_mib",32))*1024*1024
@@ -365,6 +365,15 @@ def main():
         signal.signal(signal.SIGTERM,lambda *_: exit(0))
         while True:
             signal.pause()
+    if options.get("dynamic_webdav",False):
+        if mode!="fast" or scheduler!="adaptive":
+            raise ValueError("Dynamic WebDAV requires Fast/adaptive")
+        from dynamic_webdav import run
+        capacity=int(options.get("cache_size_mib",32))
+        if not 1<=capacity<=128:
+            raise ValueError("Cache size must be 1–128 MiB")
+        run(device,Drive,VirtualWav,capacity*1024*1024)
+        return
     drive=Drive(device)
     tracks=drive.tracks
     reader=drive
