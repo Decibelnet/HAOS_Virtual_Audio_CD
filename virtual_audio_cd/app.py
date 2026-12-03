@@ -8,6 +8,23 @@ import struct
 import time
 import wave
 import io
+import builtins
+import sys
+from datetime import datetime, timezone
+from threading import RLock
+
+_log_lock = RLock()
+_original_print = builtins.print
+
+def timestamp_print(*args, **kwargs):
+    """Prefix Python application diagnostics with UTC timestamps, atomically."""
+    target = kwargs.get("file")
+    if target is not None and target not in (sys.stdout, sys.stderr):
+        return _original_print(*args, **kwargs)
+    stamp = datetime.now(timezone.utc).isoformat(timespec="milliseconds")
+    with _log_lock:
+        _original_print(stamp, *args, **kwargs)
+
 
 SECTOR = 2352
 
@@ -336,12 +353,13 @@ def self_test(reader, tracks):
     print(f"Virtual WAV self-test: PASS; interior PCM SHA256={hashlib.sha256(raw).hexdigest()}")
 
 def main():
+    builtins.print = timestamp_print
     with open("/data/options.json") as f:
         options=json.load(f)
     mode=options.get("reading_mode","fast")
     scheduler=options.get("scheduler","legacy")
     device="/dev/sr0"
-    print(f"Virtual Audio CD 0.2.8 — mode={mode}")
+    print(f"Virtual Audio CD 0.2.9 — mode={mode}")
     if options.get("metadata_test",False):
         from metadata_diagnostic import run
         run(device)
