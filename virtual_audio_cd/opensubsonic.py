@@ -13,14 +13,45 @@ class SonicCatalogue:
     def __init__(self):
         self.lock = Lock()
         self.state = None
+        self.starred = {}
 
     def clear(self):
         with self.lock:
             self.state = None
+            self.starred.clear()
 
     def snapshot(self):
         with self.lock:
-            return self.state
+            if self.state is None:
+                return None
+            session, album, artists, songs, resources = self.state
+            def decorate(row):
+                result = dict(row)
+                if row["id"] in self.starred:
+                    result["starred"] = self.starred[row["id"]]
+                return result
+            return (session, decorate(album), [decorate(a) for a in artists],
+                    [decorate(s) for s in songs], resources)
+
+    def set_starred(self, ids, value):
+        """Favourites are session-local; never restore or mutate a retired disc."""
+        with self.lock:
+            if not value:
+                for item in ids:
+                    self.starred.pop(item, None)
+                return True
+            if self.state is None:
+                return False
+            session, album, artists, songs, _ = self.state
+            if not session.valid.is_set() or not session.drive.valid.is_set():
+                return False
+            valid = {row["id"] for row in [album, *artists, *songs]}
+            if not ids or not all(item in valid for item in ids):
+                return False
+            stamp = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+            for item in ids:
+                self.starred[item] = stamp
+            return True
 
     def publish(self, session, meta, artwork, files):
         sid = session.id
@@ -71,6 +102,7 @@ class SonicCatalogue:
         artist_rows = [dict(id=i, name=n, albumCount=1)
                        for n,i in artists.items()]
         with self.lock:
+            self.starred.clear()
             self.state = (session, album, artist_rows, songs, resources)
 
 def server(catalogue, username, password, port=8765):
@@ -78,9 +110,18 @@ def server(catalogue, username, password, port=8765):
         raise ValueError("OpenSubsonic requires non-empty username and password")
     def handler(base):
         class Handler(base):
+            protocol_label = "OpenSubsonic"
+
+            def log_request(self, code="-", size="-"):
+                # Never print request lines or query strings: authentication parameters.
+                print(f"OpenSubsonic HTTP {self.command} {self.path_key()} status={code} item={getattr(self, 'safe_item', '-')}", flush=True)
+
             def log_message(self, fmt, *args):
-                # Never print query strings: they carry authentication parameters.
-                print("OpenSubsonic HTTP " + urlsplit(self.path).path, flush=True)
+                # Suppress BaseHTTPRequestHandler's raw request diagnostics.
+                pass
+
+            def log_error(self, fmt, *args):
+                print("OpenSubsonic HTTP protocol error", flush=True)
 
             def do_OPTIONS(self):
                 self.empty(405)
@@ -105,9 +146,10 @@ def server(catalogue, username, password, port=8765):
                     return q.get(name, [default])[0]
                 def reply(payload=None, error=None):
                     result = dict(status="ok", version="1.16.1",
-                                  type="Virtual Audio CD", serverVersion="0.2.8",
+                                  type="Virtual Audio CD", serverVersion="0.2.9",
                                   openSubsonic=True)
                     if error:
+                        print(f"OpenSubsonic API error {command}: code={error[0]}; item={getattr(self, 'safe_item', '-')}", flush=True)
                         result.update(status="failed", error=dict(code=error[0], message=error[1]))
                     elif payload:
                         result.update(payload)
@@ -134,8 +176,12 @@ def server(catalogue, username, password, port=8765):
                     session, album, artists, songs, resources = state
                     if not session.valid.is_set() or not session.drive.valid.is_set():
                         album, artists, songs, resources = None, [], [], {}
-                print(f"OpenSubsonic {command}: tracks={len(songs)}", flush=True)
                 item_id = arg("id")
+                # Only log our own opaque IDs, not arbitrary client input.
+                self.safe_item = item_id if re.fullmatch(r"[0-9a-f]{12}-(?:album|cover|track-[0-9]+|artist-[0-9]+)", item_id) else "-"
+                self.stream_label = f"{url.path} item={self.safe_item}"
+                sid = album["id"].removesuffix("-album") if album else "-"
+                print(f"OpenSubsonic {command}: session={sid} tracks={len(songs)} item={self.safe_item}", flush=True)
                 def page(rows, count, offset):
                     try:
                         n = max(0,min(500,int(arg(count,"500"))))
@@ -194,7 +240,10 @@ def server(catalogue, username, password, port=8765):
                     valid_id = (item_id.endswith("-cover") if command == "getCoverArt" else "-track-" in item_id)
                     resource = resources.get(item_id) if valid_id else None
                     if resource is None:
-                        self.empty(404)
+                        if command == "getCoverArt":
+                            missing()
+                        else:
+                            self.empty(404)
                     else:
                         self.send_file(body, item=resource)
                 elif command == "getPlaylists":
@@ -203,14 +252,24 @@ def server(catalogue, username, password, port=8765):
                     reply({"internetRadioStations":{"internetRadioStation":[]}})
                 elif command == "getPodcasts":
                     reply({"podcasts":{"channel":[]}})
+                elif command == "getNewestPodcasts":
+                    reply({"newestPodcasts":{"episode":[]}})
                 elif command == "getStarred2":
-                    reply({"starred2":{"artist":[],"album":[],"song":[]}})
+                    reply({"starred2":{"artist":[a for a in artists if "starred" in a],
+                                       "album":[album] if album and "starred" in album else [],
+                                       "song":[s for s in songs if "starred" in s]}})
+                elif command in ("star","unstar"):
+                    ids = [item for key in ("id","albumId","artistId") for item in q.get(key,[])]
+                    if catalogue.set_starred(ids, command == "star"):
+                        reply()
+                    else:
+                        missing()
                 elif command == "getGenres":
                     reply({"genres":{"genre":[]}})
                 elif command == "getLyrics":
                     missing()
-                elif command == "getSimilarSongs2":
-                    reply({"similarSongs2":{"song":[]}})
+                elif command in ("getSimilarSongs","getSimilarSongs2"):
+                    reply({command.removeprefix("get")[0].lower()+command.removeprefix("get")[1:]:{"song":[]}})
                 elif command == "getTopSongs":
                     reply({"topSongs":{"song":[]}})
                 elif command == "scrobble":
