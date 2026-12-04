@@ -2,6 +2,7 @@
 import ctypes as C
 import ctypes.util
 import json
+import unicodedata
 import urllib.request
 import urllib.error
 import urllib.parse
@@ -80,10 +81,10 @@ def run(device):
         print("Metadata diagnostic complete; no audio saved")
 
 def lookup_exact(disc_id,physical,timeout=8):
-    """Select only one exact medium with matching positions and durations."""
+    """Select equivalent exact media with verified positions and durations."""
     query=urllib.parse.urlencode({"fmt":"json","inc":"recordings+artist-credits","cdstubs":"no"})
     url=f"https://musicbrainz.org/ws/2/discid/{urllib.parse.quote(disc_id,safe='')}?{query}"
-    req=urllib.request.Request(url,headers={"User-Agent":"HAOS-Virtual-Audio-CD/0.2.6 (https://github.com/Decibelnet/HAOS_Virtual_Audio_CD)","Accept":"application/json"})
+    req=urllib.request.Request(url,headers={"User-Agent":"HAOS-Virtual-Audio-CD/0.2.11 (https://github.com/Decibelnet/HAOS_Virtual_Audio_CD)","Accept":"application/json"})
     try:
         with urllib.request.urlopen(req,timeout=timeout) as response:
             raw=response.read(8*1024*1024+1)
@@ -93,14 +94,12 @@ def lookup_exact(disc_id,physical,timeout=8):
         raise
     if len(raw)>8*1024*1024:
         raise ValueError("MusicBrainz response exceeds limit")
-    matches=[]
-    for release in json.loads(raw).get("releases",[]):
-        for medium in release.get("media",[]):
-            if any(d.get("id")==disc_id for d in medium.get("discs",[])):
-                matches.append((release,medium))
-    if len(matches)!=1:
-        return None,f"{len(matches)} exact matching media"
-    release,medium=matches[0]
+    return select_exact(json.loads(raw),disc_id,physical)
+
+def normalized(value):
+    return " ".join(unicodedata.normalize("NFC",value).casefold().split())
+
+def candidate_metadata(release,medium,physical):
     tracks=medium.get("tracks",[])
     if len(tracks)!=len(physical):
         return None,"track count mismatch"
@@ -118,4 +117,50 @@ def lookup_exact(disc_id,physical,timeout=8):
         result[n]={"title":title,"artist":credit(track) if track.get("artist-credit") else credit(rec),
                    "album":release["title"],"album_artist":credit(release),"date":release.get("date") or "",
                    "track":f"{n}/{len(physical)}","disc":str(medium.get("position") or 1),"release_id":release.get("id") or ""}
-    return result,"unique exact match"
+    return result,"verified"
+
+def select_exact(response,disc_id,physical):
+    """Never choose between conflicting verified audio identities."""
+    matches=[]
+    for release in response.get("releases",[]):
+        for medium in release.get("media",[]):
+            if any(d.get("id")==disc_id for d in medium.get("discs",[])):
+                matches.append((release,medium))
+    print(f"MusicBrainz exact matching media: {len(matches)}",flush=True)
+    verified=[]
+    for release,medium in matches:
+        meta,reason=candidate_metadata(release,medium,physical)
+        front=release.get("cover-art-archive",{}).get("front") is True
+        print(f"MusicBrainz candidate: {release.get('id')}; title={release.get('title')!r}; "
+              f"country={release.get('country')}; date={release.get('date')}; "
+              f"disc={medium.get('position')}; front={front}; {reason}",flush=True)
+        if meta is not None:
+            verified.append((release,medium,meta,front))
+    if not verified:
+        return None,"no verified exact match" if matches else "no exact match"
+    if len(verified)==1:
+        return verified[0][2],"unique verified exact match"
+    # Missing lengths were accepted for unique releases historically, but are
+    # insufficient evidence for automatic selection among multiple candidates.
+    if any(t.get("length") is None for _,m,_,_ in verified for t in m.get("tracks",[])):
+        return None,"ambiguous exact matches: missing track durations"
+    def identity(meta):
+        return tuple(tuple(normalized(meta[n][key]) for key in
+                           ("album","album_artist","title","artist"))
+                     for n,_,_ in physical)
+    if len({identity(meta) for _,_,meta,_ in verified})!=1:
+        return None,f"ambiguous exact matches: {len(verified)} verified media disagree on audio metadata"
+    def rank(candidate):
+        release,medium,meta,front=candidate
+        # Prefer known front artwork, then GB, then official status.
+        # Stable IDs break ties, not response ordering.
+        return (not front,release.get("country")!="GB",
+                release.get("status")!="Official",
+                not bool(release.get("date")),
+                release.get("date") or "",release.get("id") or "",
+                int(medium.get("position") or 1))
+    release,medium,meta,front=min(verified,key=rank)
+    print(f"MusicBrainz selected representative release: {release.get('id')}; "
+          f"country={release.get('country')}; front={front}; "
+          f"equivalent media={len(verified)}; physical edition not uniquely identified",flush=True)
+    return meta,f"{len(verified)} equivalent verified exact matches"
