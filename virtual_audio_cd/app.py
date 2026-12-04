@@ -28,6 +28,28 @@ def timestamp_print(*args, **kwargs):
 
 SECTOR = 2352
 
+def normalize_audio_toc(physical, first, last, leadout, offsets):
+    """Accept identical audio TOCs or a verified 11400-sector final adjustment."""
+    if not physical or last < first or len(offsets) != last-first+1:
+        raise ValueError("Invalid libdiscid audio TOC")
+    expected = [(n, offsets[n-first]-150,
+                 (offsets[n-first+1] if n<last else leadout)-150)
+                for n in range(first,last+1)]
+    if any(s<0 or e<=s for _,s,e in expected):
+        raise ValueError("Invalid audio sector extent")
+    if physical == expected:
+        print("Trailing-data audio TOC already correct",flush=True)
+        return physical
+    if (len(physical)==len(expected) and physical[:-1]==expected[:-1]
+            and physical[-1][:2]==expected[-1][:2]
+            and physical[-1][2]-expected[-1][2]==11400):
+        print(f"Enhanced CD audio boundary corrected: track={last}; "
+              f"end LSN {physical[-1][2]} -> {expected[-1][2]}; "
+              "excluded 11400 sectors (152s)",flush=True)
+        return expected
+    raise ValueError(f"Unrecognized audio TOC difference: physical={physical}; libdiscid={expected}")
+
+
 class Drive:
     def __init__(self, device):
         lib = C.CDLL(ctypes.util.find_library("cdio"))
@@ -49,13 +71,28 @@ class Drive:
             if not 1 <= first <= last <= 99:
                 raise OSError("No readable disc")
             self.tracks = []
+            formats = {n: fmt(self.handle,n) for n in range(first,last+1)}
             for n in range(first, last+1):
                 start = lsn(self.handle,n)
                 end = lsn(self.handle,n+1 if n<last else 0xAA)
-                if fmt(self.handle,n)==0 and 0<=start<end:
+                if formats[n]==0 and 0<=start<end:
                     self.tracks.append((n,start,end))
             if not self.tracks:
                 raise OSError("No audio tracks")
+            final_audio = self.tracks[-1][0]
+            if final_audio < last and all(formats[n] in (1,2,3,4)
+                                           for n in range(final_audio+1,last+1)):
+                # libdiscid excludes the inter-session lead-out/lead-in/pregap.
+                # Correct the physical audio extent before any WAV or buffer exists,
+                # independently of whether online metadata is enabled.
+                from metadata_diagnostic import identify
+                print(f"Trailing data tracks detected: {final_audio+1}-{last}; physical audio TOC={self.tracks}",flush=True)
+                try:
+                    disc_id, audio_first, audio_last, leadout, offsets = identify(device,full=True)
+                    self.tracks = normalize_audio_toc(self.tracks, audio_first, audio_last, leadout, offsets)
+                except (OSError,ValueError) as exc:
+                    # Do not guess or expose a suspected inter-session gap as PCM.
+                    raise OSError(f"Cannot verify trailing-data audio boundary: {exc}") from exc
         except BaseException:
             self.close()
             raise
@@ -359,7 +396,7 @@ def main():
     mode=options.get("reading_mode","fast")
     scheduler=options.get("scheduler","legacy")
     device="/dev/sr0"
-    print(f"Virtual Audio CD 0.2.9 — mode={mode}")
+    print(f"Virtual Audio CD 0.2.10 — mode={mode}")
     if options.get("metadata_test",False):
         from metadata_diagnostic import run
         run(device)
