@@ -1,7 +1,6 @@
 """Offline regression tests for exact MusicBrainz candidate selection."""
 import sys
 import unittest
-from copy import deepcopy
 from pathlib import Path
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"virtual_audio_cd"))
@@ -60,6 +59,40 @@ class SelectionTests(unittest.TestCase):
 
     def test_no_match(self):
         self.assertIsNone(self.select()[0])
+
+    def with_recordings(self,rid):
+        release=candidate(rid)
+        for i,track in enumerate(release["media"][0]["tracks"],1):
+            track["recording"]={"id":f"00000000-0000-4000-8000-{i:012d}"}
+        return release
+
+    def test_same_recordings_different_track_titles(self):
+        a,b=self.with_recordings("a"),self.with_recordings("b")
+        b["media"][0]["tracks"][0]["title"]="Different punctuation!"
+        meta,reason=self.select(a,b)
+        self.assertEqual(meta[1]["release_id"],"a")
+        self.assertIn("recording MBIDs",reason)
+
+    def test_conflicting_recordings_same_text(self):
+        a,b=self.with_recordings("a"),self.with_recordings("b")
+        b["media"][0]["tracks"][0]["recording"]["id"]="00000000-0000-4000-8000-000000000099"
+        self.assertIsNone(self.select(a,b)[0])
+
+    def test_missing_recording_with_different_text(self):
+        a,b=self.with_recordings("a"),self.with_recordings("b")
+        del b["media"][0]["tracks"][0]["recording"]
+        b["media"][0]["tracks"][0]["title"]="Different"
+        self.assertIsNone(self.select(a,b)[0])
+
+    def test_same_recordings_different_album(self):
+        a,b=self.with_recordings("a"),self.with_recordings("b")
+        b["title"]="Compilation"
+        self.assertIsNone(self.select(a,b)[0])
+
+    def test_conflict_with_missing_third_recording(self):
+        a,b,c=self.with_recordings("a"),self.with_recordings("b"),candidate("c")
+        b["media"][0]["tracks"][0]["recording"]["id"]="00000000-0000-4000-8000-000000000099"
+        self.assertIsNone(self.select(a,b,c)[0])
 
 if __name__=="__main__":
     unittest.main()
