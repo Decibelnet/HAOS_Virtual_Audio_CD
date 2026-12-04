@@ -3,6 +3,7 @@ import ctypes as C
 import ctypes.util
 import json
 import unicodedata
+import re
 import urllib.request
 import urllib.error
 import urllib.parse
@@ -84,7 +85,7 @@ def lookup_exact(disc_id,physical,timeout=8):
     """Select equivalent exact media with verified positions and durations."""
     query=urllib.parse.urlencode({"fmt":"json","inc":"recordings+artist-credits","cdstubs":"no"})
     url=f"https://musicbrainz.org/ws/2/discid/{urllib.parse.quote(disc_id,safe='')}?{query}"
-    req=urllib.request.Request(url,headers={"User-Agent":"HAOS-Virtual-Audio-CD/0.2.11 (https://github.com/Decibelnet/HAOS_Virtual_Audio_CD)","Accept":"application/json"})
+    req=urllib.request.Request(url,headers={"User-Agent":"HAOS-Virtual-Audio-CD/0.2.12 (https://github.com/Decibelnet/HAOS_Virtual_Audio_CD)","Accept":"application/json"})
     try:
         with urllib.request.urlopen(req,timeout=timeout) as response:
             raw=response.read(8*1024*1024+1)
@@ -148,8 +149,41 @@ def select_exact(response,disc_id,physical):
         return tuple(tuple(normalized(meta[n][key]) for key in
                            ("album","album_artist","title","artist"))
                      for n,_,_ in physical)
-    if len({identity(meta) for _,_,meta,_ in verified})!=1:
+    text_agrees = len({identity(meta) for _,_,meta,_ in verified})==1
+    # Recording MBIDs are stronger evidence than display text. Never ignore a
+    # known recording-ID conflict, even when all display text agrees.
+    def recording_ids(medium):
+        ids=[]
+        for track in medium.get("tracks",[]):
+            rid=track.get("recording",{}).get("id")
+            ids.append(rid.lower() if isinstance(rid,str) and
+                       re.fullmatch(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}",rid)
+                       else None)
+        return ids
+    sequences=[recording_ids(m) for _,m,_,_ in verified]
+    conflict=False
+    for i,(n,_,_) in enumerate(physical):
+        ids={seq[i] for seq in sequences if seq[i] is not None}
+        if len(ids)>1:
+            conflict=True
+            print(f"MusicBrainz recording conflict: track={n}; ids={sorted(ids)}",flush=True)
+        for field in ("album","album_artist","title","artist"):
+            values=sorted({meta[n][field] for _,_,meta,_ in verified})
+            if len({normalized(v) for v in values})>1 and (field not in ("album","album_artist") or i==0):
+                print(f"MusicBrainz metadata difference: track={n}; field={field}; values={values!r}",flush=True)
+    if conflict:
+        return None,"ambiguous exact matches: conflicting recording MBIDs"
+    recordings_agree=all(all(seq) for seq in sequences) and all(seq==sequences[0] for seq in sequences)
+    print(f"MusicBrainz equivalence: text_agrees={text_agrees}; recording_MBIDs_agree={recordings_agree}",flush=True)
+    if not text_agrees and not recordings_agree:
         return None,f"ambiguous exact matches: {len(verified)} verified media disagree on audio metadata"
+    if not text_agrees:
+        # The audio can be equivalent across unrelated compilation releases.
+        # Keep album identity conservative rather than assign a different album.
+        albums={tuple(normalized(meta[physical[0][0]][field]) for field in ("album","album_artist"))
+                for _,_,meta,_ in verified}
+        if len(albums)!=1:
+            return None,"ambiguous exact matches: album identity differs despite matching recordings"
     def rank(candidate):
         release,medium,meta,front=candidate
         # Prefer known front artwork, then GB, then official status.
@@ -163,4 +197,4 @@ def select_exact(response,disc_id,physical):
     print(f"MusicBrainz selected representative release: {release.get('id')}; "
           f"country={release.get('country')}; front={front}; "
           f"equivalent media={len(verified)}; physical edition not uniquely identified",flush=True)
-    return meta,f"{len(verified)} equivalent verified exact matches"
+    return meta,f"{len(verified)} equivalent verified exact matches" + (" (recording MBIDs)" if recordings_agree else " (text metadata)")
