@@ -9,6 +9,7 @@ from queue import Queue
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"virtual_audio_cd"))
 import dynamic_webdav as dyn
+from app import VirtualWav
 
 class LifecycleTests(unittest.TestCase):
     def test_retired_result_cannot_publish_into_replacement(self):
@@ -70,7 +71,7 @@ class LifecycleTests(unittest.TestCase):
         sonic=Mock()
         sonic.publish.side_effect=lambda s,m,a,f:published.append((s.id,m))
         drive=lambda device:SimpleNamespace(tracks=[(1,0,150)],close=lambda:None)
-        wav=lambda *args:SimpleNamespace(size=44+150*2352)
+        wav=VirtualWav
         with patch.object(dyn,"Event",side_effect=event_factory), \
              patch.object(dyn,"Thread",FakeThread), \
              patch.object(dyn,"Queue",return_value=results), \
