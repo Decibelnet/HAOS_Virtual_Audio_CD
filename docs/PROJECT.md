@@ -222,4 +222,4 @@ CI is offline and does not certify hardware or end-to-end network behaviour. Kno
 
 ### Release preparation
 
-The 0.2.23 baseline is retained pending project licence selection and public release packaging. User documentation is now in the root README, app DOCS, MQTT guide, troubleshooting guide and changelog. No playback-engine changes are intended for 1.0.0.
+The 0.2.23 baseline has been promoted to 1.0.0 with MIT licensing approved by Decibelnet. Only version identifiers, licence packaging and documentation are changed; release-tag publication and installation verification remain separate steps. User documentation is now in the root README, app DOCS, MQTT guide, troubleshooting guide and changelog. No playback-engine changes are included in 1.0.0.
