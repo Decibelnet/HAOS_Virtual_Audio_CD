@@ -204,6 +204,10 @@ def run(device,Drive,VirtualWav,capacity,tag_test=False,auto_metadata=False,auto
                                  disc_present="ON" if status==4 else "OFF" if status in (1,2) else None)
                 if session is not None and not session.drive.valid.is_set():
                     retire()
+                    # A failed read without a media change must not cause a tight
+                    # reopen/republish loop (and repeated jukebox triggers).
+                    if status==4 and not changed:
+                        retry_at=time.monotonic()+5
                 while True:
                     try:
                         sid,meta,reason,artwork,complete=results.get_nowait()
@@ -233,10 +237,10 @@ def run(device,Drive,VirtualWav,capacity,tag_test=False,auto_metadata=False,auto
                         guarded=GuardedDrive(drive,fd,lock)
                         guarded.check()
                         session=Session(guarded,capacity)
+                        drive=None  # ownership transferred to Session
                         companion.update(audio_cd_present="ON",track_count=len(guarded.tracks),
                                          disc_duration=round(sum(e-s for _,s,e in guarded.tracks)/75,2),
                                          musicbrainz_status="searching" if auto_metadata and not tag_test else "disabled")
-                        drive=None
                         files={f"/cd/{session.id}/Track {n:02d}.wav":GuardedWav(session,VirtualWav(session,s,e)) for n,s,e in guarded.tracks}
                         if tag_test:
                             from wav_metadata import test_files
