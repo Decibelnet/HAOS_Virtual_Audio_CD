@@ -107,6 +107,8 @@ def run(device,Drive,VirtualWav,capacity,tag_test=False,auto_metadata=False,auto
             meta,reason=resolve(disc_id,physical,cancel,deadline-5 if auto_artwork else deadline,need_release=auto_artwork)
         except Exception as exc:
             meta,reason=load(disc_id,physical),f"{type(exc).__name__}: {exc}"
+        if cancel.is_set() or time.monotonic()>=deadline:
+            return
         results.put((sid,meta,reason,None,False if auto_artwork and meta else True))
         if auto_artwork and meta:
             artwork=None
@@ -115,8 +117,9 @@ def run(device,Drive,VirtualWav,capacity,tag_test=False,auto_metadata=False,auto
                 artwork=front(meta,cancel,deadline)
             except Exception as exc:
                 print(f"Artwork unavailable: {exc}",flush=True)
-            results.put((sid,meta,reason,artwork,True))
-    def publish(s,meta=None,artwork=None):
+            if not cancel.is_set() and time.monotonic()<deadline:
+                results.put((sid,meta,reason,artwork,True))
+    def publish_once(s,meta=None,artwork=None):
         from wav_metadata import TaggedWav,production_tags
         files={}
         for n,start,end in s.drive.tracks:
@@ -130,9 +133,9 @@ def run(device,Drive,VirtualWav,capacity,tag_test=False,auto_metadata=False,auto
             path=f"/cd/{s.id}/{filename}"
             files[path]=GuardedWav(s,VirtualImage(kind,data))
             print(f"Published virtual artwork: {path}; {kind}; {len(data)} bytes",flush=True)
-        catalogue.publish(files)
         if sonic is not None:
             sonic.publish(s,meta,artwork,files)
+        catalogue.publish(files)
         if artwork:
             print(f"Embedded front cover: {len(artwork[1])} bytes per WAV header",flush=True)
         first=next(iter(meta.values())) if meta else {}
@@ -142,6 +145,31 @@ def run(device,Drive,VirtualWav,capacity,tag_test=False,auto_metadata=False,auto
                          artwork_available="ON" if artwork else "OFF",
                          metadata_source="musicbrainz" if meta else "generic")
         print(f"Published session {s.id}: {len(s.drive.tracks)} tracks; metadata={'MusicBrainz' if meta else 'generic'}",flush=True)
+    def publish(s,meta=None,artwork=None):
+        # Metadata is optional: bad tags or cover art must not disable audio.
+        from metadata_cache import validate_metadata
+        if meta is not None:
+            try:
+                validate_metadata(meta,s.drive.tracks)
+            except (ValueError,TypeError,KeyError,AttributeError):
+                print("Invalid publication metadata; using generic tracks",flush=True)
+                companion.update(musicbrainz_status="error")
+                meta=artwork=None
+        if artwork:
+            from artwork import mime
+            try:
+                if not isinstance(artwork[1],bytes) or mime(artwork[1])!=artwork[0]:
+                    raise ValueError("Invalid artwork")
+            except (ValueError,TypeError,IndexError):
+                artwork=None
+        try:
+            publish_once(s,meta,artwork)
+        except (ValueError,TypeError,KeyError,AttributeError,OverflowError) as exc:
+            if not meta and not artwork:
+                raise
+            print(f"Optional metadata publication failed: {type(exc).__name__}; using generic tracks",flush=True)
+            companion.update(musicbrainz_status="error")
+            publish_once(s)
     server=sonic_server(sonic,sonic_username,sonic_password) if sonic is not None else make_server(catalogue,8765)
     worker=Thread(target=server.serve_forever,daemon=True)
     signal.signal(signal.SIGTERM,lambda *_:stopping.set())
