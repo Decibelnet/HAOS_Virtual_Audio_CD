@@ -1,5 +1,5 @@
 name: Virtual Audio CD
-version: "0.2.22"
+version: "0.2.23"
 slug: virtual_audio_cd
 description: Live physical audio CD virtual WAV reader via WebDAV or OpenSubsonic
 url: https://github.com/Decibelnet/HAOS_Virtual_Audio_CD
@@ -22,33 +22,17 @@ options:
   sonic_password: ""
   reading_mode: fast
   cache_size_mib: 32
-  integrity_test: false
-  concurrent_test: false
-  disc_state_test: false
-  session_test: false
-  metadata_test: false
-  wav_tag_test: false
   auto_metadata: false
   auto_artwork: false
   fallback_artwork: true
-  dynamic_webdav: true
-  scheduler: adaptive
 schema:
   mqtt_companion: bool
   optical_device: "device(subsystem=block)?"
   presentation_protocol: list(webdav|opensubsonic)
   sonic_username: str
   sonic_password: password
-  reading_mode: list(fast|balanced)
+  reading_mode: list(fast)
   cache_size_mib: int(1,128)
-  integrity_test: bool
-  concurrent_test: bool
-  disc_state_test: bool
-  session_test: bool
-  metadata_test: bool
-  wav_tag_test: bool
   auto_metadata: bool
   auto_artwork: bool
   fallback_artwork: bool
-  dynamic_webdav: bool
-  scheduler: list(legacy|batched|adaptive)
