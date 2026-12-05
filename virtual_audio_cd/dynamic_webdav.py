@@ -80,7 +80,7 @@ class VirtualImage:
             raise ValueError("Negative range")
         return self.data[offset:offset+count]
 
-def run(device,Drive,VirtualWav,capacity,tag_test=False,auto_metadata=False,auto_artwork=False,protocol="webdav",sonic_username="",sonic_password="",configured_device=None,mqtt_companion=False,non_audio_error=()):
+def run(device,Drive,VirtualWav,capacity,tag_test=False,auto_metadata=False,auto_artwork=False,protocol="webdav",sonic_username="",sonic_password="",configured_device=None,mqtt_companion=False,non_audio_error=(),fallback_artwork=False):
     from companion import Companion,metadata_status
     companion=Companion(mqtt_companion)
     catalogue=Catalogue()
@@ -122,10 +122,16 @@ def run(device,Drive,VirtualWav,capacity,tag_test=False,auto_metadata=False,auto
     def publish_once(s,meta=None,artwork=None):
         from wav_metadata import TaggedWav,production_tags
         files={}
+        if not meta and not artwork and fallback_artwork:
+            from artwork import fallback_cover
+            artwork=fallback_cover()
+            if artwork:
+                print("Using bundled generic CD artwork",flush=True)
         for n,start,end in s.drive.tracks:
             wav=VirtualWav(s,start,end)
-            if meta:
-                wav=TaggedWav(wav,production_tags(meta[n],artwork))
+            if meta or artwork:
+                row=meta[n] if meta else dict(title=f"Track {n:02d}",artist="Unknown Artist",album="Audio CD",album_artist="Unknown Artist",date="",track=f"{n}/{len(s.drive.tracks)}",disc="1")
+                wav=TaggedWav(wav,production_tags(row,artwork))
             files[f"/cd/{s.id}/Track{n:02d}.wav"]=GuardedWav(s,wav)
         if artwork:
             kind,data=artwork
@@ -300,7 +306,7 @@ def run(device,Drive,VirtualWav,capacity,tag_test=False,auto_metadata=False,auto
                                 print(f"Metadata identification unavailable: {exc}",flush=True)
                                 companion.update(musicbrainz_status="error")
                                 publish(session)
-                        elif sonic is not None:
+                        elif not tag_test:
                             publish(session)
                         else:
                             catalogue.publish(files)
