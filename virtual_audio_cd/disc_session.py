@@ -16,6 +16,8 @@ class Session:
         self.valid=Event()
         self.valid.set()
         self.reader=ScheduledReader(drive,drive.tracks,capacity,early=True)
+        self.close_lock=Lock()
+        self.closed=False
     def sectors(self,pos,count):
         if not self.valid.is_set():
             raise OSError("Retired disc session")
@@ -25,10 +27,12 @@ class Session:
         return data
     def close(self):
         self.valid.clear()
-        self.reader.close()
-        with self.reader.cv:
-            self.reader.cache.clear()
-        self.drive.close()
+        with self.close_lock:
+            if self.closed:
+                return
+            self.reader.close()
+            self.drive.close()
+            self.closed=True
 
 def run(device,Drive,capacity):
     stopping=Event()
