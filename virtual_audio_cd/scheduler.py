@@ -4,15 +4,20 @@ from threading import Condition, Event, Thread
 import time
 
 SECTOR=2352
+MAX_PENDING=32
 
 class ScheduledReader:
-    def __init__(self,reader,tracks,capacity_bytes,metrics=None,batch=128,early=False):
+    def __init__(self,reader,tracks,capacity_bytes,metrics=None,batch=128,early=False,max_pending=MAX_PENDING):
         self.reader=reader
         self.tracks=tracks
         self.capacity=capacity_bytes//SECTOR
         self.batch=min(batch,self.capacity//2)
         self.early=early
         self.active=False
+        self.current=None
+        if max_pending<1:
+            raise ValueError("max_pending must be positive")
+        self.max_pending=max_pending
         if self.batch<32:
             raise ValueError("Cache too small")
         self.metrics=metrics
@@ -49,6 +54,8 @@ class ScheduledReader:
             if data is not None:
                 self.hits+=count
                 return data
+            if len(self.pending)>=self.max_pending:
+                raise OSError("Scheduler request queue full")
             req={"pos":pos,"count":count,"end":end,"done":Event(),"queued":time.monotonic()}
             self.pending.append(req)
             self.cv.notify()
@@ -65,6 +72,7 @@ class ScheduledReader:
                     return
                 req=self.pending.popleft()
                 self.active=True
+                self.current=req
             try:
                 if self.metrics:
                     self.metrics.add("scheduler queue wait",time.monotonic()-req["queued"])
@@ -80,14 +88,14 @@ class ScheduledReader:
                     cursor=pos
                     while cursor<end:
                         with self.cv:
+                            if self.closed:
+                                raise OSError("Scheduler closed")
                             if self.early and cursor>=pos+count and not req["done"].is_set():
                                 data=self.cached(pos,count)
                                 if data is None:
                                     raise OSError("Missing scheduled data")
                                 req["data"]=data
                                 req["done"].set()
-                            if self.closed and req["done"].is_set():
-                                break
                             if cursor in self.cache:
                                 self.cache.move_to_end(cursor)
                                 cursor+=1
@@ -99,6 +107,8 @@ class ScheduledReader:
                         if len(raw)!=k*SECTOR:
                             raise OSError("Short backend read")
                         with self.cv:
+                            if self.closed:
+                                raise OSError("Scheduler closed")
                             self.misses+=k
                             for i in range(k):
                                 self.cache[cursor+i]=raw[i*SECTOR:(i+1)*SECTOR]
@@ -114,17 +124,21 @@ class ScheduledReader:
                         data=self.cached(pos,count)
                         if data is None:
                             raise OSError("Missing scheduled data")
-                if not req["done"].is_set():
-                    req["data"]=data
+                with self.cv:
+                    if not req["done"].is_set():
+                        req["data"]=data
+                        req["done"].set()
             except Exception as exc:
-                if not req["done"].is_set():
-                    req["error"]=exc
-                else:
-                    print(f"Scheduler forward fill stopped: {exc}",flush=True)
+                with self.cv:
+                    if not req["done"].is_set():
+                        req["error"]=exc
+                        req["done"].set()
+                    elif not self.closed:
+                        print(f"Scheduler forward fill stopped: {exc}",flush=True)
             finally:
-                req["done"].set()
                 with self.cv:
                     self.active=False
+                    self.current=None
                     self.cv.notify_all()
 
     def wait_idle(self,timeout=90):
@@ -134,9 +148,15 @@ class ScheduledReader:
     def close(self):
         with self.cv:
             self.closed=True
+            if self.current is not None and not self.current["done"].is_set():
+                self.current["error"]=OSError("Scheduler closed")
+                self.current["done"].set()
             while self.pending:
                 req=self.pending.popleft()
                 req["error"]=OSError("Scheduler closed")
                 req["done"].set()
             self.cv.notify_all()
+        # Never destroy a native drive handle while its worker is reading.
         self.worker.join()
+        with self.cv:
+            self.cache.clear()
