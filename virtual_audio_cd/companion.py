@@ -67,6 +67,8 @@ class Companion:
             self.changed.set()
         if self.thread:
             self.thread.join(timeout=2)
+            if self.thread.is_alive():
+                print("MQTT companion shutdown pending; network worker is daemonized",flush=True)
     def take_snapshot(self):
         # Clear the wakeup under the same lock as updates; no lost state change.
         with self.lock:
@@ -155,12 +157,19 @@ class Companion:
                         raise TimeoutError("MQTT CONNACK timeout")
                     self.stop.wait(0.1)
                 if connected.is_set() and not lost.is_set() and not self.stop.is_set():
-                    client.subscribe("homeassistant/status",qos=1)
+                    info=client.publish(availability,"offline",qos=1,retain=True)
+                    info.wait_for_publish(timeout=1)
+                    if not info.is_published():
+                        raise TimeoutError("MQTT availability acknowledgement")
+                    if client.subscribe("homeassistant/status",qos=1)[0]!=mqtt.MQTT_ERR_SUCCESS:
+                        raise OSError("MQTT birth subscription failed")
                     rediscover.set()
                     while not self.stop.is_set() and not lost.is_set():
                         if rediscover.is_set():
                             rediscover.clear()
                             discover(client)
+                            if self.stop.is_set() or lost.is_set():
+                                break
                             info=snapshot(client)
                             # Acknowledge the current retained state before online.
                             info.wait_for_publish(timeout=1)
@@ -168,7 +177,10 @@ class Companion:
                                 raise TimeoutError("MQTT state acknowledgement")
                             if self.stop.is_set() or lost.is_set():
                                 break
-                            client.publish(availability,"online",qos=1,retain=True)
+                            info=client.publish(availability,"online",qos=1,retain=True)
+                            info.wait_for_publish(timeout=1)
+                            if not info.is_published():
+                                raise TimeoutError("MQTT availability acknowledgement")
                             print("MQTT companion connected; discovery published",flush=True)
                         elif self.changed.is_set():
                             info=snapshot(client)
@@ -189,9 +201,12 @@ class Companion:
                         if client.is_connected():
                             info=client.publish(availability,"offline",qos=1,retain=True)
                             info.wait_for_publish(timeout=1)
+                    except Exception:
+                        print("MQTT companion offline publication incomplete",flush=True)
+                    try:
                         client.disconnect()
                     except Exception:
-                        print("MQTT companion cleanup incomplete",flush=True)
+                        print("MQTT companion disconnect incomplete",flush=True)
                     finally:
                         client.loop_stop()
             self.stop.wait(10)
