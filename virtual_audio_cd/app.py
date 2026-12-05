@@ -395,8 +395,9 @@ def main():
         options=json.load(f)
     mode=options.get("reading_mode","fast")
     scheduler=options.get("scheduler","legacy")
-    device="/dev/sr0"
-    print(f"Virtual Audio CD 0.2.12 — mode={mode}")
+    from drive_discovery import select
+    device=select(options.get("optical_device"))
+    print(f"Virtual Audio CD 0.2.13 — mode={mode}")
     if options.get("metadata_test",False):
         from metadata_diagnostic import run
         run(device)
