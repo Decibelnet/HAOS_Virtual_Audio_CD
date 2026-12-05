@@ -396,7 +396,7 @@ def main():
     mode=options.get("reading_mode","fast")
     scheduler=options.get("scheduler","legacy")
     from drive_discovery import select
-    print(f"Virtual Audio CD 0.2.14 — mode={mode}")
+    print(f"Virtual Audio CD 0.2.15 — mode={mode}")
     configured=options.get("optical_device")
     device=select(configured)
     dynamic=options.get("dynamic_webdav",False) or options.get("presentation_protocol")=="opensubsonic"
@@ -442,7 +442,7 @@ def main():
         capacity=int(options.get("cache_size_mib",32))
         if not 1<=capacity<=128:
             raise ValueError("Cache size must be 1–128 MiB")
-        run(device,Drive,VirtualWav,capacity*1024*1024,tag_test=options.get("wav_tag_test",False),auto_metadata=options.get("auto_metadata",False),auto_artwork=options.get("auto_artwork",False),protocol=protocol,sonic_username=options.get("sonic_username",""),sonic_password=options.get("sonic_password",""),configured_device=configured)
+        run(device,Drive,VirtualWav,capacity*1024*1024,tag_test=options.get("wav_tag_test",False),auto_metadata=options.get("auto_metadata",False),auto_artwork=options.get("auto_artwork",False),protocol=protocol,sonic_username=options.get("sonic_username",""),sonic_password=options.get("sonic_password",""),configured_device=configured,mqtt_companion=options.get("mqtt_companion",False))
         return
     drive=Drive(device)
     tracks=drive.tracks
