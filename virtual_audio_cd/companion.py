@@ -3,6 +3,7 @@ import json
 import os
 import socket
 import threading
+import time
 import urllib.request
 
 FIELDS={
@@ -52,6 +53,8 @@ class Companion:
         if not self.enabled:
             return
         with self.lock:
+            if self.stop.is_set():
+                return
             if all(self.state.get(k)==v for k,v in values.items()):
                 return
             self.state.update(values)
@@ -59,10 +62,16 @@ class Companion:
     def clear(self):
         self.update(**EMPTY)
     def close(self):
-        self.stop.set()
-        self.changed.set()
+        with self.lock:
+            self.stop.set()
+            self.changed.set()
         if self.thread:
             self.thread.join(timeout=2)
+    def take_snapshot(self):
+        # Clear the wakeup under the same lock as updates; no lost state change.
+        with self.lock:
+            self.changed.clear()
+            return dict(self.state)
     def run(self):
         try:
             import paho.mqtt.client as mqtt
@@ -92,11 +101,11 @@ class Companion:
                        "metadata_source":["none","musicbrainz","generic"]}
                 if key in enums:
                     cfg.update(device_class="enum",options=enums[key])
-                client.publish(f"homeassistant/{component}/{node}/{key}/config",json.dumps(cfg),qos=1,retain=True)
+                info=client.publish(f"homeassistant/{component}/{node}/{key}/config",json.dumps(cfg),qos=1,retain=True)
+                if info.rc!=mqtt.MQTT_ERR_SUCCESS:
+                    raise OSError("MQTT discovery publish failed")
         def snapshot(client):
-            with self.lock:
-                state=dict(self.state)
-            client.publish(state_topic,json.dumps(state),qos=1,retain=True)
+            return client.publish(state_topic,json.dumps(self.take_snapshot()),qos=1,retain=True)
         while not self.stop.is_set():
             client=None
             try:
@@ -104,47 +113,85 @@ class Companion:
                 req=urllib.request.Request("http://supervisor/services/mqtt",
                                            headers={"Authorization":"Bearer "+token})
                 with urllib.request.urlopen(req,timeout=5) as response:
-                    service=json.load(response)
+                    raw=response.read(65537)
+                    if len(raw)>65536:
+                        raise ValueError("MQTT service response too large")
+                    service=json.loads(raw)
                 broker=service["data"]
-                client=mqtt.Client(mqtt.CallbackAPIVersion.VERSION2,client_id=node)
+                if self.stop.is_set():
+                    return
+                client=mqtt.Client(mqtt.CallbackAPIVersion.VERSION2,client_id=node,reconnect_on_failure=False)
+                client.connect_timeout=5
+                client.max_queued_messages_set(32)
+                client.max_inflight_messages_set(10)
                 if broker.get("username"):
                     client.username_pw_set(broker["username"],broker.get("password"))
                 client.will_set(availability,"offline",qos=1,retain=True)
-                def connected(c,userdata,flags,reason,properties):
-                    if reason.is_failure:
-                        print("MQTT companion connection rejected",flush=True)
-                        return
-                    discover(c)
-                    snapshot(c)
-                    c.publish(availability,"online",qos=1,retain=True)
-                    print("MQTT companion connected; discovery published",flush=True)
-                def message(c,userdata,msg):
-                    if msg.topic=="homeassistant/status" and msg.payload==b"online":
-                        discover(c)
-                        snapshot(c)
-                        c.publish(availability,"online",qos=1,retain=True)
-                client.on_connect=connected
-                client.on_message=message
-                # Subscribe on each connection including broker recovery.
+                connected=threading.Event()
+                lost=threading.Event()
+                rediscover=threading.Event()
                 def on_connect(c,u,f,r,p):
-                    connected(c,u,f,r,p)
-                    if not r.is_failure:
-                        c.subscribe("homeassistant/status",qos=1)
+                    if r.is_failure:
+                        print("MQTT companion connection rejected",flush=True)
+                        lost.set()
+                    else:
+                        connected.set()
+                    self.changed.set()
+                def on_disconnect(c,u,f,r,p):
+                    lost.set()
+                    self.changed.set()
+                def message(c,u,msg):
+                    if msg.topic=="homeassistant/status" and msg.payload==b"online":
+                        rediscover.set()
+                        self.changed.set()
                 client.on_connect=on_connect
+                client.on_disconnect=on_disconnect
+                client.on_message=message
                 client.connect(broker["host"],int(broker["port"]),keepalive=20)
                 client.loop_start()
-                while not self.stop.is_set():
-                    if self.changed.wait(1):
-                        self.changed.clear()
-                        if client.is_connected():
-                            snapshot(client)
-                if client.is_connected():
-                    client.publish(availability,"offline",qos=1,retain=True).wait_for_publish(timeout=1)
+                deadline=time.monotonic()+5
+                while not self.stop.is_set() and not lost.is_set() and not connected.is_set():
+                    if time.monotonic()>=deadline:
+                        raise TimeoutError("MQTT CONNACK timeout")
+                    self.stop.wait(0.1)
+                if connected.is_set() and not lost.is_set() and not self.stop.is_set():
+                    client.subscribe("homeassistant/status",qos=1)
+                    rediscover.set()
+                    while not self.stop.is_set() and not lost.is_set():
+                        if rediscover.is_set():
+                            rediscover.clear()
+                            discover(client)
+                            info=snapshot(client)
+                            # Acknowledge the current retained state before online.
+                            info.wait_for_publish(timeout=1)
+                            if not info.is_published():
+                                raise TimeoutError("MQTT state acknowledgement")
+                            if self.stop.is_set() or lost.is_set():
+                                break
+                            client.publish(availability,"online",qos=1,retain=True)
+                            print("MQTT companion connected; discovery published",flush=True)
+                        elif self.changed.is_set():
+                            info=snapshot(client)
+                            info.wait_for_publish(timeout=1)
+                            if not info.is_published():
+                                raise TimeoutError("MQTT state acknowledgement")
+                        # Events are hints; rediscovery and disconnect are checked
+                        # independently, even if a snapshot cleared the wakeup.
+                        self.changed.wait(0.5)
+                if lost.is_set() and not self.stop.is_set():
+                    print("MQTT companion disconnected; refreshing broker service",flush=True)
             except Exception as exc:
                 # Never print service credentials or token.
                 print(f"MQTT companion unavailable: {type(exc).__name__}; retrying",flush=True)
             finally:
                 if client is not None:
-                    client.disconnect()
-                    client.loop_stop()
+                    try:
+                        if client.is_connected():
+                            info=client.publish(availability,"offline",qos=1,retain=True)
+                            info.wait_for_publish(timeout=1)
+                        client.disconnect()
+                    except Exception:
+                        print("MQTT companion cleanup incomplete",flush=True)
+                    finally:
+                        client.loop_stop()
             self.stop.wait(10)
