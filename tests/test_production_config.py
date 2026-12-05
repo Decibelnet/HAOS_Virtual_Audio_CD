@@ -1,0 +1,58 @@
+"""Production configuration validation and offline fallback artwork tests."""
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"virtual_audio_cd"))
+from production_config import validate_options
+from artwork import fallback_cover
+
+class ProductionTests(unittest.TestCase):
+    def test_production_defaults(self):
+        opts=validate_options({"sonic_password":"a test password"})
+        self.assertEqual((opts["presentation_protocol"],opts["reading_mode"],opts["scheduler"]),("opensubsonic","fast","adaptive"))
+        self.assertTrue(opts["fallback_artwork"])
+        self.assertFalse(opts["auto_metadata"])
+        self.assertFalse(opts["auto_artwork"])
+        self.assertFalse(opts["mqtt_companion"])
+
+    def test_existing_configuration(self):
+        raw=dict(sonic_username="cd",sonic_password="existing password",optical_device="/dev/sr0",
+                 presentation_protocol="opensubsonic",reading_mode="fast",scheduler="adaptive",
+                 cache_size_mib=32,dynamic_webdav=True,auto_metadata=True,auto_artwork=True,mqtt_companion=True)
+        result=validate_options(raw)
+        for key,value in raw.items():
+            self.assertEqual(result[key],value)
+
+    def test_invalid_credentials(self):
+        for password in ("","  ",None,123,"bad\npassword","a"*1025):
+            with self.subTest(password_type=type(password).__name__):
+                with self.assertRaisesRegex(ValueError,"sonic_password"):
+                    validate_options({"sonic_password":password})
+
+    def test_invalid_configuration(self):
+        for raw in ({"cache_size_mib":True},{"cache_size_mib":129},{"scheduler":"legacy"},
+                    {"reading_mode":"balanced"},{"auto_artwork":True},{"mqtt_companion":"false"},
+                    {"metadata_test":True,"integrity_test":True},{"wav_tag_test":True}):
+            with self.subTest(raw=raw):
+                with self.assertRaises(ValueError):
+                    validate_options({"sonic_password":"test",**raw})
+
+    def test_explicit_legacy_webdav(self):
+        opts=validate_options({"presentation_protocol":"webdav","dynamic_webdav":False,"scheduler":"legacy"})
+        self.assertEqual(opts["scheduler"],"legacy")
+
+    def test_missing_and_invalid_fallback(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path=Path(tmp)/"cover.jpg"
+            self.assertIsNone(fallback_cover(path))
+            path.write_bytes(b"not an image")
+            self.assertIsNone(fallback_cover(path))
+
+    def test_bundled_fallback(self):
+        cover=fallback_cover()
+        self.assertIsNotNone(cover,"The approved fallback.jpg must be included in the release")
+        self.assertEqual(cover[0],"image/jpeg")
+
+if __name__=="__main__":
+    unittest.main()
