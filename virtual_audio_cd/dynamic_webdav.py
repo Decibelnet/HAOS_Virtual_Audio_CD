@@ -80,7 +80,7 @@ class VirtualImage:
             raise ValueError("Negative range")
         return self.data[offset:offset+count]
 
-def run(device,Drive,VirtualWav,capacity,tag_test=False,auto_metadata=False,auto_artwork=False,protocol="webdav",sonic_username="",sonic_password=""):
+def run(device,Drive,VirtualWav,capacity,tag_test=False,auto_metadata=False,auto_artwork=False,protocol="webdav",sonic_username="",sonic_password="",configured_device=None):
     catalogue=Catalogue()
     sonic=None
     if protocol=="opensubsonic":
@@ -91,6 +91,7 @@ def run(device,Drive,VirtualWav,capacity,tag_test=False,auto_metadata=False,auto
     fd=None
     session=None
     previous=None
+    unavailable_logged=False
     retry_at=0
     results=Queue()
     pending=None
@@ -161,7 +162,20 @@ def run(device,Drive,VirtualWav,capacity,tag_test=False,auto_metadata=False,auto
             begun=time.monotonic()
             try:
                 if fd is None:
+                    from drive_discovery import select
+                    device=select(configured_device,quiet=True)
+                    if device is None:
+                        if not unavailable_logged:
+                            print("Waiting for accessible optical drive; catalogue empty",flush=True)
+                            unavailable_logged=True
+                        stopping.wait(2)
+                        continue
                     fd=os.open(device,os.O_RDONLY|os.O_NONBLOCK)
+                    unavailable_logged=False
+                    print(f"Optical drive connected: {device}",flush=True)
+                # Detect removal or a re-enumerated node even if an old fd survives.
+                if os.stat(device).st_rdev!=os.fstat(fd).st_rdev:
+                    raise OSError("Optical device changed; reopening")
                 with lock:
                     status=fcntl.ioctl(fd,CDROM_DRIVE_STATUS,CDSL_CURRENT)
                     changed=fcntl.ioctl(fd,CDROM_MEDIA_CHANGED,CDSL_CURRENT)
@@ -248,6 +262,7 @@ def run(device,Drive,VirtualWav,capacity,tag_test=False,auto_metadata=False,auto
                     os.close(fd)
                     fd=None
                 previous=None
+                device=None
             stopping.wait(max(0,2-(time.monotonic()-begun)))
     finally:
         retire()
