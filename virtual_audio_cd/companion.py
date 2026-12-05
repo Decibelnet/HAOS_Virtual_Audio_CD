@@ -13,6 +13,7 @@ FIELDS={
     "catalogue_ready":("Catalogue ready","binary_sensor","mdi:playlist-check"),
     "musicbrainz_status":("MusicBrainz status","sensor","mdi:database-search"),
     "album":("Album","sensor","mdi:album"),
+    "album_id":("Album ID","sensor","mdi:identifier"),
     "artist":("Artist","sensor","mdi:account-music"),
     "track_count":("Audio tracks","sensor","mdi:format-list-numbered"),
     "artwork_available":("Artwork available","binary_sensor","mdi:image"),
@@ -20,7 +21,7 @@ FIELDS={
     "disc_duration":("Disc duration","sensor","mdi:timer-outline"),
 }
 EMPTY={"audio_cd_present":"OFF","catalogue_ready":"OFF","musicbrainz_status":"idle",
-       "album":None,"artist":None,"track_count":0,"artwork_available":"OFF",
+       "album":None,"album_id":None,"artist":None,"track_count":0,"artwork_available":"OFF",
        "metadata_source":"none","disc_duration":None}
 
 def metadata_status(meta,reason):
@@ -79,11 +80,18 @@ class Companion:
                      "value_template":"{{ value_json."+key+" }}",
                      "availability_topic":availability,"icon":icon,
                      "device":{"identifiers":[node],"name":"Virtual Audio CD",
-                               "manufacturer":"Decibelnet","model":"Virtual Audio CD","sw_version":"0.2.15"}}
+                               "manufacturer":"Decibelnet","model":"Virtual Audio CD","sw_version":"0.2.16"}}
                 if component=="binary_sensor":
                     cfg.update(payload_on="ON",payload_off="OFF")
                 if key=="disc_duration":
-                    cfg.update(device_class="duration",unit_of_measurement="s")
+                    cfg.update(device_class="duration",unit_of_measurement="s",suggested_display_precision=0)
+                if key=="album_id":
+                    cfg["entity_category"]="diagnostic"
+                enums={"drive_state":["unknown","no_info","no_disc","tray_open","drive_not_ready","disc_ok","disconnected","error"],
+                       "musicbrainz_status":["idle","searching","retrieved","cached","not_found","ambiguous","service_unavailable","timeout","error","disabled","busy"],
+                       "metadata_source":["none","musicbrainz","generic"]}
+                if key in enums:
+                    cfg.update(device_class="enum",options=enums[key])
                 client.publish(f"homeassistant/{component}/{node}/{key}/config",json.dumps(cfg),qos=1,retain=True)
         def snapshot(client):
             with self.lock:
