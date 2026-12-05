@@ -170,3 +170,56 @@ User confirmed v0.2.4 correct names, glitch-free playback, responsive seeking an
 
 ## Virtual Audio CD 0.2.5 initial cache creation and live retry validation
 User subsequently supplied original startup log, session e939984f1462. Cache miss for NDVhGT4wkD1016IoGS4tYMgDORA-, attempt 1 failed with connection reset by peer (Errno 104), automatic 2s retry delay, attempt 2 succeeded with unique exact match, metadata cache saved and all 16 tracks published. Clean retirement followed. Together with two subsequent cache-hit restarts, this validates initial write, transient network retry and persistent retrieval on hardware. HTTP Retry-After, exhausted retry deadline, cancellation and fully offline playback remain untested. Startup trigger not established; user reports app apparently started automatically after update. No runtime changes.
+
+
+## Production development record — 2026-12-05
+
+This section summarises subsequent development and validation, preserving the earlier detailed experimental record above. Historical results are observations on the test system, not a guarantee for all hardware.
+
+| Version | Development milestone |
+|---|---|
+| 0.2.6–0.2.7 | Bounded cover art retrieval/cache, embedded APIC and virtual folder image. |
+| 0.2.8–0.2.9 | OpenSubsonic live catalogue with token authentication, session-local identifiers, WAV range access, compatibility endpoints. Standard MA source replaces dependence on WebDAV directory refresh. |
+| 0.2.10–0.2.12 | Enhanced-CD trailing-data boundary correction using libdiscid, exact-match metadata candidate selection and recording-ID ambiguity checks. |
+| 0.2.13–0.2.14 | Optical device discovery, explicit stable aliases, Supervisor dynamic mapping, removal/reconnection recovery. |
+| 0.2.15–0.2.16 | Optional MQTT discovery/state, diagnostic album ID, jukebox automation. |
+| 0.2.17 | Non-audio disc handling, generic fallback and broader metadata regression tests. |
+| 0.2.18 | HTTP connection/request limits and token validation. |
+| 0.2.19 | Bounded scheduler queue, active/pending request cancellation, safe session retirement and drive handle ownership. |
+| 0.2.20 | Metadata schema/cache validation, bounded network reads and structural image checks, stale-result protection. |
+| 0.2.21 | MQTT worker ownership, reconnect/service refresh, retained discovery and state, HA birth replay. 42 offline tests passed. |
+| 0.2.22 | Production defaults, early configuration validation, bundled generic artwork and original app branding. 49 offline tests passed. |
+| 0.2.23 | Removed eight public diagnostic/internal options, enforced Fast/adaptive dynamic production path. Retired options ignored at production startup. 51 offline tests passed. |
+
+### Architecture
+
+The HAOS app accesses an optical block device via libcdio. A guarded disc session owns the physical drive, bounded adaptive scheduler and RAM sector cache. Virtual WAV resources map byte ranges to CD audio sectors, optionally including ID3 metadata and embedded cover art. The live OpenSubsonic catalogue publishes session-scoped album, artist, track and cover identifiers. Retirement withdraws resources and invalidates stale requests before releasing the reader and drive.
+
+Metadata and artwork lookups run independently of physical audio reads; bounded retry/cache logic and session checks prevent late results from being applied to a replacement disc. The optional MQTT companion runs on its own network worker, publishes 13 entities and does not participate in audio delivery. No permanent PCM files are created by VACD.
+
+### Validated environment and acceptance
+
+HAOS 18.4 amd64, official MA 2.10.14, Slimtype eBAU108 USB optical drive; MA OpenSubsonic source with library sync disabled. v0.2.22 user-reported physical acceptance on 5 December 2026:
+
+1. Empty-drive startup: empty catalogue and correct MQTT no-disc states.
+2. Recognised CD insertion: genuine cover, metadata, 21 tracks and jukebox.
+3. Playback controls: pause/resume, previous/next, seek, stop/restart reported working.
+4. Continuous dance mix: no audible track-transition gap.
+5. Ejection/replacement during playback: catalogue withdrawal, replacement and jukebox.
+6. Generic disc: bundled artwork, generic metadata, jukebox during reported MusicBrainz service unavailability.
+7. USB removal/reconnection while running: catalogue cleared and rebuilt, drive state recovered, jukebox.
+8. App stop/start: visible MQTT entities unavailable on stop, then recovered, catalogue rebuilt and jukebox triggered.
+
+Production validation also confirmed empty-password rejection, restored-password recovery, genuine-artwork precedence and new app icon/logo. The v0.2.23 upgrade retained visible settings and working credentials, removed the eight retired controls, published a recognised 12-track album and an unrecognised 22-track disc (MusicBrainz not_found), and triggered the jukebox for both. No separate repeat of every playback control was reported for v0.2.23; the preceding full acceptance was on v0.2.22.
+
+### Automated evidence
+
+- [0.2.21 CI #33](https://github.com/Decibelnet/HAOS_Virtual_Audio_CD/actions/runs/47565421519): 42 tests.
+- [0.2.22 CI #45](https://github.com/Decibelnet/HAOS_Virtual_Audio_CD/actions/runs/47568146356): 49 tests, 2.551 seconds.
+- [0.2.23 CI #51](https://github.com/Decibelnet/HAOS_Virtual_Audio_CD/actions/runs/47572045151): 51 tests, 2.548 seconds; baseline commit 3e564c98fd23779e7ff12cacbe406d992c07c703.
+
+CI is offline and does not certify hardware or end-to-end network behaviour. Known limitations include MA buffering after ejection, limited hardware/architecture coverage, Fast mode without full secure-ripping correction, cooperative network deadlines, native optical reads that may block, and audible rather than sample-level gapless verification. WebDAV remains experimental and unauthenticated; internal HTTP token-authenticated OpenSubsonic is preferred. This is not a formal security audit.
+
+### Release preparation
+
+The 0.2.23 baseline is retained pending project licence selection and public release packaging. User documentation is now in the root README, app DOCS, MQTT guide, troubleshooting guide and changelog. No playback-engine changes are intended for 1.0.0.
