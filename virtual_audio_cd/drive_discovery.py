@@ -6,9 +6,12 @@ import stat
 from pathlib import Path
 
 def optical_path(path):
+    os.stat(path)  # missing aliases raise OSError, not invalid-device errors
     resolved=os.path.realpath(path)
     if not re.fullmatch(r"/dev/sr[0-9]+",resolved):
         raise ValueError("Select an optical drive (/dev/srN or its stable device alias), not a hard disk")
+    if not stat.S_ISBLK(os.stat(resolved).st_mode):
+        raise ValueError("Optical device is not a block device")
     return resolved
 
 def discover():
@@ -39,20 +42,31 @@ def discover():
             continue
     return rows
 
-def select(configured=None):
-    rows=discover()
-    for path,vendor,model,generic,accessible in rows:
-        print(f"Optical drive: {path}; {vendor} {model}; SCSI generic={generic}; accessible={accessible}",flush=True)
+def select(configured=None,quiet=False):
+    """Return a validated accessible device, or None while waiting for mapping."""
     if configured:
-        resolved=optical_path(configured)
-        print(f"Selected optical drive: {configured} -> {resolved}",flush=True)
+        # A persistent symlink may disappear while the USB drive is unplugged.
+        try:
+            resolved=optical_path(configured)
+            fd=os.open(configured,os.O_RDONLY|os.O_NONBLOCK)
+            os.close(fd)
+        except OSError:
+            if not quiet:
+                print(f"Selected optical drive unavailable: {configured}",flush=True)
+            return None
+        if not quiet:
+            print(f"Selected optical drive: {configured} -> {resolved}",flush=True)
         return configured
+    rows=discover()
+    if not quiet:
+        for path,vendor,model,generic,accessible in rows:
+            print(f"Optical drive: {path}; {vendor} {model}; SCSI generic={generic}; accessible={accessible}",flush=True)
     accessible=[row[0] for row in rows if row[-1]]
     if len(accessible)==1:
-        print(f"Automatically selected optical drive: {accessible[0]}",flush=True)
+        if not quiet:
+            print(f"Automatically selected optical drive: {accessible[0]}",flush=True)
         return accessible[0]
-    if len(accessible)>1:
-        raise ValueError("Multiple accessible optical drives; select optical_device in configuration")
-    # Preserve the existing dynamic lifecycle when the default drive is absent.
-    print("No accessible optical drive; waiting for default /dev/sr0",flush=True)
-    return "/dev/sr0"
+    if not quiet:
+        print("Multiple accessible optical drives; select optical_device" if len(accessible)>1 else
+              "No accessible optical drive; select optical_device in configuration",flush=True)
+    return None
