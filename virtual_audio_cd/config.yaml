@@ -17,7 +17,7 @@ ports_description:
   8765/tcp: WebDAV or OpenSubsonic (optional LAN exposure; use internal network)
 options:
   mqtt_companion: false
-  presentation_protocol: webdav
+  presentation_protocol: opensubsonic
   sonic_username: cd
   sonic_password: ""
   reading_mode: fast
@@ -30,8 +30,9 @@ options:
   wav_tag_test: false
   auto_metadata: false
   auto_artwork: false
-  dynamic_webdav: false
-  scheduler: legacy
+  fallback_artwork: true
+  dynamic_webdav: true
+  scheduler: adaptive
 schema:
   mqtt_companion: bool
   optical_device: "device(subsystem=block)?"
@@ -48,5 +49,6 @@ schema:
   wav_tag_test: bool
   auto_metadata: bool
   auto_artwork: bool
+  fallback_artwork: bool
   dynamic_webdav: bool
   scheduler: list(legacy|batched|adaptive)
