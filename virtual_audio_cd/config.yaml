@@ -1,5 +1,5 @@
 name: Virtual Audio CD
-version: "0.2.13"
+version: "0.2.14"
 slug: virtual_audio_cd
 description: Live physical audio CD virtual WAV reader via WebDAV or OpenSubsonic
 url: https://github.com/Decibelnet/HAOS_Virtual_Audio_CD
@@ -9,9 +9,6 @@ udev: true
 startup: application
 boot: manual
 init: false
-devices:
-  - /dev/sr0
-  - /dev/sg1
 ports:
   8765/tcp: null
 ports_description:
