@@ -135,3 +135,17 @@ def front(meta,cancel,deadline):
     except Exception as exc:
         print(f"Artwork unavailable: {exc}",flush=True)
     return None
+
+
+def fallback_cover(path=None):
+    """Load bundled generic cover locally; a missing or invalid file is harmless."""
+    path=Path(path) if path is not None else Path(__file__).with_name("fallback.jpg")
+    try:
+        with path.open("rb") as f:
+            data=f.read(LIMIT+1)
+        if mime(data)=="image/jpeg":
+            return "image/jpeg",data
+    except OSError:
+        pass
+    print("Bundled generic artwork unavailable",flush=True)
+    return None
