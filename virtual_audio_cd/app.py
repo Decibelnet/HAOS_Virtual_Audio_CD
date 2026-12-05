@@ -399,6 +399,14 @@ def main():
     builtins.print = timestamp_print
     with open("/data/options.json") as f:
         options=json.load(f)
+    from production_config import validate_options
+    try:
+        options=validate_options(options)
+    except ValueError as exc:
+        print(f"Configuration error: {exc}",flush=True)
+        return 2
+    if options["presentation_protocol"]=="webdav":
+        print("Experimental WebDAV mode: unauthenticated; keep on trusted internal network",flush=True)
     mode=options.get("reading_mode","fast")
     scheduler=options.get("scheduler","legacy")
     from drive_discovery import select
@@ -448,7 +456,7 @@ def main():
         capacity=int(options.get("cache_size_mib",32))
         if not 1<=capacity<=128:
             raise ValueError("Cache size must be 1–128 MiB")
-        run(device,Drive,VirtualWav,capacity*1024*1024,tag_test=options.get("wav_tag_test",False),auto_metadata=options.get("auto_metadata",False),auto_artwork=options.get("auto_artwork",False),protocol=protocol,sonic_username=options.get("sonic_username",""),sonic_password=options.get("sonic_password",""),configured_device=configured,mqtt_companion=options.get("mqtt_companion",False),non_audio_error=NonAudioDiscError)
+        run(device,Drive,VirtualWav,capacity*1024*1024,tag_test=options.get("wav_tag_test",False),auto_metadata=options.get("auto_metadata",False),auto_artwork=options.get("auto_artwork",False),protocol=protocol,sonic_username=options.get("sonic_username",""),sonic_password=options.get("sonic_password",""),configured_device=configured,mqtt_companion=options.get("mqtt_companion",False),non_audio_error=NonAudioDiscError,fallback_artwork=options["fallback_artwork"])
         return
     drive=Drive(device)
     tracks=drive.tracks
@@ -485,4 +493,4 @@ def main():
         reader.close()
 
 if __name__=="__main__":
-    main()
+    sys.exit(main())
