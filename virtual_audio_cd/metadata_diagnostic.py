@@ -2,6 +2,7 @@
 import ctypes as C
 import ctypes.util
 import json
+import time
 import unicodedata
 import re
 import urllib.request
@@ -81,14 +82,29 @@ def run(device):
     finally:
         print("Metadata diagnostic complete; no audio saved")
 
-def lookup_exact(disc_id,physical,timeout=8):
+def read_bounded(response,limit,cancel=None,deadline=None):
+    """Cooperative deadline/cancellation between bounded network reads."""
+    data=bytearray()
+    while True:
+        if cancel is not None and cancel.is_set():
+            raise TimeoutError("Lookup cancelled")
+        if deadline is not None and time.monotonic()>=deadline:
+            raise TimeoutError("Lookup deadline")
+        block=response.read1(min(65536,limit+1-len(data)))
+        if not block:
+            return bytes(data)
+        data.extend(block)
+        if len(data)>limit:
+            raise ValueError("Response exceeds size limit")
+
+def lookup_exact(disc_id,physical,timeout=8,cancel=None,deadline=None):
     """Select equivalent exact media with verified positions and durations."""
     query=urllib.parse.urlencode({"fmt":"json","inc":"recordings+artist-credits","cdstubs":"no"})
     url=f"https://musicbrainz.org/ws/2/discid/{urllib.parse.quote(disc_id,safe='')}?{query}"
     req=urllib.request.Request(url,headers={"User-Agent":"HAOS-Virtual-Audio-CD/0.2.12 (https://github.com/Decibelnet/HAOS_Virtual_Audio_CD)","Accept":"application/json"})
     try:
         with urllib.request.urlopen(req,timeout=timeout) as response:
-            raw=response.read(8*1024*1024+1)
+            raw=read_bounded(response,8*1024*1024,cancel,deadline)
     except urllib.error.HTTPError as exc:
         if exc.code==404:
             return None,"no exact match"
