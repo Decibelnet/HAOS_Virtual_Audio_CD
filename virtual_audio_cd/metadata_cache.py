@@ -1,5 +1,6 @@
 """Bounded, persistent, metadata-only cache and transient retry policy."""
 import json
+import math
 import os
 import re
 import time
@@ -21,6 +22,25 @@ def cache_path(disc_id):
         raise ValueError("Invalid disc ID")
     return ROOT/(disc_id+".json")
 
+def validate_metadata(meta,physical):
+    """Validate both fresh and cached tags before they reach playback."""
+    if not isinstance(meta,dict) or set(meta)!={n for n,_,_ in physical}:
+        raise ValueError("Metadata track set mismatch")
+    for n,row in meta.items():
+        if not isinstance(row,dict) or set(row) not in (FIELDS,FIELDS|{"release_id"}):
+            raise ValueError("Invalid metadata fields")
+        for value in row.values():
+            if not isinstance(value,str) or "\0" in value or len(value.encode("utf-8"))>4096:
+                raise ValueError("Invalid metadata text")
+        if not row["title"].strip() or not row["album"].strip():
+            raise ValueError("Missing metadata title")
+        if row["track"]!=f"{n}/{len(physical)}" or not re.fullmatch(r"[0-9]{1,3}",row["disc"]) or not 1<=int(row["disc"])<=999:
+            raise ValueError("Invalid track or disc number")
+        rid=row.get("release_id","")
+        if rid and not re.fullmatch(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",rid):
+            raise ValueError("Invalid release ID")
+    return meta
+
 def load(disc_id,physical):
     try:
         path=cache_path(disc_id)
@@ -34,10 +54,7 @@ def load(disc_id,physical):
         tracks=obj["tracks"]
         if set(tracks)!={str(n) for n,_,_ in physical}:
             raise ValueError("Cached tracks mismatch")
-        for meta in tracks.values():
-            if set(meta) not in (FIELDS,FIELDS|{"release_id"}) or not all(isinstance(v,str) for v in meta.values()) or not meta["title"] or not meta["album"]:
-                raise ValueError("Invalid cached metadata")
-        return {int(n):meta for n,meta in tracks.items()}
+        return validate_metadata({int(n):meta for n,meta in tracks.items()},physical)
     except FileNotFoundError:
         return None
     except Exception as exc:
@@ -47,6 +64,7 @@ def load(disc_id,physical):
 def save(disc_id,physical,meta):
     temporary=None
     try:
+        validate_metadata(meta,physical)
         path=cache_path(disc_id)
         ROOT.mkdir(parents=True,exist_ok=True)
         raw=json.dumps({"version":1,"disc_id":disc_id,"toc":physical,"tracks":meta},ensure_ascii=False).encode("utf-8")
@@ -77,7 +95,8 @@ def retry_after(exc):
     if not value:
         return 0
     try:
-        return max(0,float(value))
+        seconds=float(value)
+        return max(0,seconds) if math.isfinite(seconds) else 0
     except ValueError:
         try:
             return max(0,parsedate_to_datetime(value).timestamp()-time.time())
@@ -104,10 +123,16 @@ def resolve(disc_id,physical,cancel,deadline,need_release=False):
         last_request=time.monotonic()
         print(f"MusicBrainz attempt {attempt}/3",flush=True)
         try:
-            meta,reason=lookup_exact(disc_id,physical,timeout=min(5,remaining))
+            meta,reason=lookup_exact(disc_id,physical,timeout=min(5,remaining),cancel=cancel,deadline=deadline)
+            if cancel.is_set() or time.monotonic()>=deadline:
+                return fallback,"legacy cache fallback" if fallback else "lookup deadline or cancelled"
             if meta is not None:
+                validate_metadata(meta,physical)
                 save(disc_id,physical,meta)
             return (fallback,"legacy cache fallback") if meta is None and fallback else (meta,reason)
+        except (ValueError,TypeError,KeyError,AttributeError) as exc:
+            print(f"Invalid MusicBrainz metadata: {type(exc).__name__}",flush=True)
+            return fallback,"legacy cache fallback" if fallback else "invalid metadata"
         except urllib.error.HTTPError as exc:
             if exc.code not in (429,500,502,503,504):
                 if fallback is not None:
