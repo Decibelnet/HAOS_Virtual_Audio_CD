@@ -80,7 +80,9 @@ class VirtualImage:
             raise ValueError("Negative range")
         return self.data[offset:offset+count]
 
-def run(device,Drive,VirtualWav,capacity,tag_test=False,auto_metadata=False,auto_artwork=False,protocol="webdav",sonic_username="",sonic_password="",configured_device=None):
+def run(device,Drive,VirtualWav,capacity,tag_test=False,auto_metadata=False,auto_artwork=False,protocol="webdav",sonic_username="",sonic_password="",configured_device=None,mqtt_companion=False):
+    from companion import Companion,metadata_status
+    companion=Companion(mqtt_companion)
     catalogue=Catalogue()
     sonic=None
     if protocol=="opensubsonic":
@@ -132,6 +134,10 @@ def run(device,Drive,VirtualWav,capacity,tag_test=False,auto_metadata=False,auto
             sonic.publish(s,meta,artwork,files)
         if artwork:
             print(f"Embedded front cover: {len(artwork[1])} bytes per WAV header",flush=True)
+        first=next(iter(meta.values())) if meta else {}
+        companion.update(catalogue_ready="ON",album=first.get("album"),artist=first.get("album_artist"),
+                         artwork_available="ON" if artwork else "OFF",
+                         metadata_source="musicbrainz" if meta else "generic")
         print(f"Published session {s.id}: {len(s.drive.tracks)} tracks; metadata={'MusicBrainz' if meta else 'generic'}",flush=True)
     server=sonic_server(sonic,sonic_username,sonic_password) if sonic is not None else make_server(catalogue,8765)
     worker=Thread(target=server.serve_forever,daemon=True)
@@ -141,6 +147,7 @@ def run(device,Drive,VirtualWav,capacity,tag_test=False,auto_metadata=False,auto
         nonlocal session,pending,pending_meta
         pending=None
         pending_meta=None
+        companion.clear()
         if lookup_cancel is not None:
             lookup_cancel.set()
         if session is None:
@@ -165,6 +172,7 @@ def run(device,Drive,VirtualWav,capacity,tag_test=False,auto_metadata=False,auto
                     from drive_discovery import select
                     device=select(configured_device,quiet=True)
                     if device is None:
+                        companion.update(drive_state="disconnected",drive_connected="OFF",disc_present=None)
                         if not unavailable_logged:
                             print("Waiting for accessible optical drive; catalogue empty",flush=True)
                             unavailable_logged=True
@@ -186,6 +194,8 @@ def run(device,Drive,VirtualWav,capacity,tag_test=False,auto_metadata=False,auto
                     print(f"Media state: {STATES.get(status,status)}, changed={changed}",flush=True)
                     retry_at=0
                 previous=status
+                companion.update(drive_connected="ON",drive_state=STATES.get(status,"NO_INFO").lower(),
+                                 disc_present="ON" if status==4 else "OFF" if status in (1,2) else None)
                 if session is not None and not session.drive.valid.is_set():
                     retire()
                 while True:
@@ -196,6 +206,7 @@ def run(device,Drive,VirtualWav,capacity,tag_test=False,auto_metadata=False,auto
                     if session is not None and pending and sid==session.id and session.drive.valid.is_set():
                         print(f"Metadata {sid}: {reason}",flush=True)
                         pending_meta=meta
+                        companion.update(musicbrainz_status=metadata_status(meta,reason))
                         if complete:
                             publish(session,meta,artwork)
                             pending=None
@@ -204,6 +215,8 @@ def run(device,Drive,VirtualWav,capacity,tag_test=False,auto_metadata=False,auto
                     if lookup_cancel is not None:
                         lookup_cancel.set()
                     print("Metadata/artwork deadline; publishing available metadata",flush=True)
+                    if pending_meta is None:
+                        companion.update(musicbrainz_status="timeout")
                     publish(session,pending_meta)
                     pending=None
                     pending_meta=None
@@ -214,6 +227,9 @@ def run(device,Drive,VirtualWav,capacity,tag_test=False,auto_metadata=False,auto
                         guarded=GuardedDrive(drive,fd,lock)
                         guarded.check()
                         session=Session(guarded,capacity)
+                        companion.update(audio_cd_present="ON",track_count=len(guarded.tracks),
+                                         disc_duration=round(sum(e-s for _,s,e in guarded.tracks)/75,2),
+                                         musicbrainz_status="searching" if auto_metadata and not tag_test else "disabled")
                         drive=None
                         files={f"/cd/{session.id}/Track {n:02d}.wav":GuardedWav(session,VirtualWav(session,s,e)) for n,s,e in guarded.tracks}
                         if tag_test:
@@ -232,6 +248,7 @@ def run(device,Drive,VirtualWav,capacity,tag_test=False,auto_metadata=False,auto
                                     raise ValueError("Physical TOC differs from libdiscid TOC")
                                 if lookup_worker is not None and lookup_worker.is_alive():
                                     print("Previous metadata lookup still active; using generic tracks",flush=True)
+                                    companion.update(musicbrainz_status="busy")
                                     publish(session)
                                 else:
                                     pending=time.monotonic()+(23 if auto_artwork else 18)
@@ -243,21 +260,25 @@ def run(device,Drive,VirtualWav,capacity,tag_test=False,auto_metadata=False,auto
                                 if not guarded.valid.is_set():
                                     raise
                                 print(f"Metadata identification unavailable: {exc}",flush=True)
+                                companion.update(musicbrainz_status="error")
                                 publish(session)
                         elif sonic is not None:
                             publish(session)
                         else:
                             catalogue.publish(files)
+                            companion.update(catalogue_ready="ON",metadata_source="generic")
                             print(f"Published session {session.id}: {len(files)} tracks",flush=True)
                     except Exception as exc:
                         if drive is not None:
                             drive.close()
                         retire()
+                        companion.update(audio_cd_present=None)
                         print(f"Session creation deferred: {exc}",flush=True)
                         retry_at=time.monotonic()+5
             except OSError as exc:
                 print(f"Media poll failed: {exc}",flush=True)
                 retire()
+                companion.update(drive_state="disconnected" if not os.path.exists(device or "") else "error",drive_connected="OFF",disc_present=None)
                 if fd is not None:
                     os.close(fd)
                     fd=None
@@ -266,6 +287,7 @@ def run(device,Drive,VirtualWav,capacity,tag_test=False,auto_metadata=False,auto
             stopping.wait(max(0,2-(time.monotonic()-begun)))
     finally:
         retire()
+        companion.close()
         server.shutdown()
         worker.join()
         server.server_close()
