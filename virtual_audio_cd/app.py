@@ -50,6 +50,10 @@ def normalize_audio_toc(physical, first, last, leadout, offsets):
     raise ValueError(f"Unrecognized audio TOC difference: physical={physical}; libdiscid={expected}")
 
 
+class NonAudioDiscError(OSError):
+    """A readable TOC contains only known non-audio track formats."""
+
+
 class Drive:
     def __init__(self, device):
         lib = C.CDLL(ctypes.util.find_library("cdio"))
@@ -78,7 +82,9 @@ class Drive:
                 if formats[n]==0 and 0<=start<end:
                     self.tracks.append((n,start,end))
             if not self.tracks:
-                raise OSError("No audio tracks")
+                if all(value in (1,2,3,4) for value in formats.values()):
+                    raise NonAudioDiscError("No audio tracks")
+                raise OSError("No readable audio tracks; TOC or format uncertain")
             final_audio = self.tracks[-1][0]
             if final_audio < last and all(formats[n] in (1,2,3,4)
                                            for n in range(final_audio+1,last+1)):
@@ -396,7 +402,7 @@ def main():
     mode=options.get("reading_mode","fast")
     scheduler=options.get("scheduler","legacy")
     from drive_discovery import select
-    print(f"Virtual Audio CD 0.2.16 — mode={mode}")
+    print(f"Virtual Audio CD 0.2.17 — mode={mode}")
     configured=options.get("optical_device")
     device=select(configured)
     dynamic=options.get("dynamic_webdav",False) or options.get("presentation_protocol")=="opensubsonic"
@@ -442,7 +448,7 @@ def main():
         capacity=int(options.get("cache_size_mib",32))
         if not 1<=capacity<=128:
             raise ValueError("Cache size must be 1–128 MiB")
-        run(device,Drive,VirtualWav,capacity*1024*1024,tag_test=options.get("wav_tag_test",False),auto_metadata=options.get("auto_metadata",False),auto_artwork=options.get("auto_artwork",False),protocol=protocol,sonic_username=options.get("sonic_username",""),sonic_password=options.get("sonic_password",""),configured_device=configured,mqtt_companion=options.get("mqtt_companion",False))
+        run(device,Drive,VirtualWav,capacity*1024*1024,tag_test=options.get("wav_tag_test",False),auto_metadata=options.get("auto_metadata",False),auto_artwork=options.get("auto_artwork",False),protocol=protocol,sonic_username=options.get("sonic_username",""),sonic_password=options.get("sonic_password",""),configured_device=configured,mqtt_companion=options.get("mqtt_companion",False),non_audio_error=NonAudioDiscError)
         return
     drive=Drive(device)
     tracks=drive.tracks
