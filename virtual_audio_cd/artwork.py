@@ -1,5 +1,8 @@
 """Bounded front cover retrieval from Cover Art Archive, no audio storage."""
 import os
+import struct
+import zlib
+from metadata_diagnostic import read_bounded
 import re
 import tempfile
 import time
@@ -10,14 +13,70 @@ from pathlib import Path
 ROOT=Path("/data/cd_artwork")
 LIMIT=512*1024
 MAX_ENTRIES=256
+def dimensions_ok(w,h):
+    return 1<=w<=2048 and 1<=h<=2048 and w*h<=4_194_304
+
 def mime(data):
-    if data.startswith(b"\xff\xd8\xff") and data.endswith(b"\xff\xd9"):
-        return "image/jpeg"
-    if data.startswith(b"\x89PNG\r\n\x1a\n") and data.endswith(b"IEND\xaeB\x60\x82"):
-        return "image/png"
+    """Check container structure and dimensions, without decoding pixels."""
+    if len(data)>LIMIT:
+        return None
+    if data.startswith(b"\x89PNG\r\n\x1a\n"):
+        pos=8
+        ihdr=idat=False
+        while pos+12<=len(data):
+            n=int.from_bytes(data[pos:pos+4],"big")
+            kind=data[pos+4:pos+8]
+            end=pos+12+n
+            if end>len(data):
+                return None
+            payload=data[pos+8:end-4]
+            if zlib.crc32(kind+payload)!=int.from_bytes(data[end-4:end],"big"):
+                return None
+            if not ihdr:
+                if kind!=b"IHDR" or n!=13:
+                    return None
+                w,h=struct.unpack(">II",payload[:8])
+                if not dimensions_ok(w,h):
+                    return None
+                ihdr=True
+            elif kind==b"IHDR":
+                return None
+            if kind==b"IDAT" and n:
+                idat=True
+            if kind==b"IEND":
+                return "image/png" if n==0 and idat and end==len(data) else None
+            pos=end
+    elif data.startswith(b"\xff\xd8") and data.endswith(b"\xff\xd9"):
+        pos=2
+        frame=False
+        while pos+4<=len(data):
+            if data[pos]!=255:
+                return None
+            while pos<len(data) and data[pos]==255:
+                pos+=1
+            if pos+3>len(data):
+                return None
+            marker=data[pos]
+            n=int.from_bytes(data[pos+1:pos+3],"big")
+            end=pos+1+n
+            if n<2 or end>len(data)-2:
+                return None
+            payload=data[pos+3:end]
+            if marker in (0xc0,0xc1,0xc2):
+                if len(payload)<6:
+                    return None
+                h,w=struct.unpack(">HH",payload[1:5])
+                if not dimensions_ok(w,h):
+                    return None
+                frame=True
+            if marker==0xda:
+                return "image/jpeg" if frame and len(payload)>=4 and end<len(data)-2 else None
+            pos=end
     return None
 
 def front(meta,cancel,deadline):
+    if cancel.is_set() or time.monotonic()>=deadline:
+        return None
     ids={m.get("release_id") for m in meta.values()}
     if len(ids)!=1:
         return None
@@ -41,7 +100,9 @@ def front(meta,cancel,deadline):
         url=f"https://coverartarchive.org/release/{rid}/front-250"
         req=urllib.request.Request(url,headers={"User-Agent":"HAOS-Virtual-Audio-CD/0.2.6 (https://github.com/Decibelnet/HAOS_Virtual_Audio_CD)","Accept":"image/jpeg,image/png"})
         with urllib.request.urlopen(req,timeout=min(5,remaining)) as response:
-            data=response.read(LIMIT+1)
+            data=read_bounded(response,LIMIT,cancel,deadline)
+        if cancel.is_set() or time.monotonic()>=deadline:
+            return None
         kind=mime(data)
         if len(data)>LIMIT or not kind:
             print("Artwork rejected: unsupported image or size limit",flush=True)
