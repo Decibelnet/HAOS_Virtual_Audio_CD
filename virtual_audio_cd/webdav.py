@@ -6,11 +6,18 @@ from email.utils import formatdate
 import re
 import time
 import hashlib
+from threading import BoundedSemaphore
+
+MAX_CONNECTIONS=32
+MAX_TARGET=8192
 
 DAV="{DAV:}"
 ET.register_namespace("D","DAV:")
 
-def make_server(files, port=8765, host="0.0.0.0", metrics=None, handler_factory=None):
+def make_server(files, port=8765, host="0.0.0.0", metrics=None, handler_factory=None, max_connections=MAX_CONNECTIONS):
+    if max_connections < 1:
+        raise ValueError("max_connections must be positive")
+    slots=BoundedSemaphore(max_connections)
     stamp=formatdate(time.time(),usegmt=True)
     session=str(time.time_ns())
     class Handler(BaseHTTPRequestHandler):
@@ -19,6 +26,39 @@ def make_server(files, port=8765, host="0.0.0.0", metrics=None, handler_factory=
         def setup(self):
             super().setup()
             self.connection.settimeout(30)
+        def parse_request(self):
+            if not super().parse_request():
+                return False
+            # One request per connection; no request bodies except bounded PROPFIND.
+            self.close_connection=True
+            if len(self.path)>MAX_TARGET:
+                self.empty(414)
+                return False
+            try:
+                target=urlsplit(self.path)
+                if target.scheme or target.netloc or not self.path.startswith("/") or target.fragment:
+                    raise ValueError("Invalid request target")
+                lengths=self.headers.get_all("Content-Length",[])
+                if len(lengths)>1 or self.headers.get("Transfer-Encoding") is not None:
+                    raise ValueError("Ambiguous request framing")
+                if lengths and not re.fullmatch(r"[0-9]{1,10}",lengths[0]):
+                    raise ValueError("Invalid Content-Length")
+                length=int(lengths[0]) if lengths else 0
+                if length>(65536 if self.command=="PROPFIND" else 0):
+                    raise ValueError("Unexpected request body")
+            except ValueError:
+                self.empty(400)
+                return False
+            return True
+        def handle_expect_100(self):
+            self.empty(417)
+            return False
+        def log_request(self,code="-",size="-"):
+            print(f"{self.protocol_label} HTTP status={code}",flush=True)
+        def log_message(self,fmt,*args):
+            pass
+        def log_error(self,fmt,*args):
+            print(f"{self.protocol_label} HTTP protocol error",flush=True)
         def path_key(self):
             return unquote(urlsplit(self.path).path)
         def resource(self):
@@ -174,6 +214,28 @@ def make_server(files, port=8765, host="0.0.0.0", metrics=None, handler_factory=
         daemon_threads=False
         block_on_close=True
         allow_reuse_address=True
+        def process_request(self,request,client_address):
+            if not slots.acquire(blocking=False):
+                try:
+                    request.settimeout(0.1)
+                    request.sendall(b"HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\nRetry-After: 1\r\n\r\n")
+                except OSError:
+                    pass
+                finally:
+                    self.shutdown_request(request)
+                return
+            try:
+                super().process_request(request,client_address)
+            except BaseException:
+                slots.release()
+                raise
+        def process_request_thread(self,request,client_address):
+            try:
+                super().process_request_thread(request,client_address)
+            finally:
+                slots.release()
+        def handle_error(self,request,client_address):
+            print("HTTP handler failed",flush=True)
     return Server((host,port),handler_factory(Handler) if handler_factory else Handler)
 
 def serve(files, port=8765):
