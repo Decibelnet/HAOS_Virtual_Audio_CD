@@ -114,7 +114,7 @@ def server(catalogue, username, password, port=8765):
 
             def log_request(self, code="-", size="-"):
                 # Never print request lines or query strings: authentication parameters.
-                print(f"OpenSubsonic HTTP {self.command} {self.path_key()} status={code} item={getattr(self, 'safe_item', '-')}", flush=True)
+                print(f"OpenSubsonic HTTP {getattr(self, 'safe_command', '-')} status={code} item={getattr(self, 'safe_item', '-')}", flush=True)
 
             def log_message(self, fmt, *args):
                 # Suppress BaseHTTPRequestHandler's raw request diagnostics.
@@ -141,12 +141,19 @@ def server(catalogue, username, password, port=8765):
                     self.empty(404)
                     return
                 command = url.path.split("/")[-1].removesuffix(".view")
-                q = parse_qs(url.query, keep_blank_values=True)
+                self.safe_command = command if len(command)<=64 else "-"
+                try:
+                    q = parse_qs(url.query, keep_blank_values=True, max_num_fields=128)
+                    if any(len(q.get(k, []))>1 for k in ("u","s","t","p","apiKey")):
+                        raise ValueError("Duplicate authentication parameters")
+                except ValueError:
+                    self.empty(400)
+                    return
                 def arg(name, default=""):
                     return q.get(name, [default])[0]
                 def reply(payload=None, error=None):
                     result = dict(status="ok", version="1.16.1",
-                                  type="Virtual Audio CD", serverVersion="0.2.17",
+                                  type="Virtual Audio CD", serverVersion="0.2.18",
                                   openSubsonic=True)
                     if error:
                         print(f"OpenSubsonic API error {command}: code={error[0]}; item={getattr(self, 'safe_item', '-')}", flush=True)
@@ -167,7 +174,7 @@ def server(catalogue, username, password, port=8765):
                 token = arg("t")
                 expected = hashlib.md5((password+salt).encode(), usedforsecurity=False).hexdigest()
                 # Token authentication only; never accept anonymous or plaintext requests.
-                if not salt or not token or arg("u") != username or not hmac.compare_digest(token.encode(), expected.encode()):
+                if not salt or len(salt)>256 or not re.fullmatch(r"[0-9a-f]{32}",token) or arg("u") != username or not hmac.compare_digest(token.encode(), expected.encode()):
                     reply(error=(40,"Wrong username or password"))
                     return
                 state = catalogue.snapshot()
