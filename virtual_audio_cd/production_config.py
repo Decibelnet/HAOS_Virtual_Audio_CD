@@ -4,7 +4,7 @@ DEFAULTS=dict(presentation_protocol="opensubsonic",reading_mode="fast",scheduler
               auto_metadata=False,auto_artwork=False,mqtt_companion=False,fallback_artwork=True)
 DIAGNOSTICS=("metadata_test","session_test","disc_state_test","concurrent_test","integrity_test","wav_tag_test")
 
-def validate_options(raw):
+def validate_development_options(raw):
     if not isinstance(raw,dict):
         raise ValueError("Configuration must be a mapping")
     opts={**DEFAULTS,**dict.fromkeys(DIAGNOSTICS,False),**raw}
@@ -41,3 +41,20 @@ def validate_options(raw):
         if not dynamic and (opts["auto_metadata"] or opts["mqtt_companion"]):
             raise ValueError("Metadata and MQTT companion require dynamic playback")
     return opts
+
+
+# The production entry point never honours retired diagnostic or scheduler
+# settings, even if Supervisor preserves them in an upgraded options.json.
+PUBLIC_OPTIONS=frozenset(("optical_device","presentation_protocol","sonic_username",
+                          "sonic_password","reading_mode","cache_size_mib",
+                          "auto_metadata","auto_artwork","fallback_artwork","mqtt_companion"))
+RETIRED_OPTIONS=frozenset((*DIAGNOSTICS,"dynamic_webdav","scheduler"))
+
+def validate_options(raw):
+    """Validate the public options and enforce the proven production path."""
+    if not isinstance(raw,dict):
+        raise ValueError("Configuration must be a mapping")
+    public={key:value for key,value in raw.items() if key in PUBLIC_OPTIONS}
+    if public.get("reading_mode","fast")!="fast":
+        raise ValueError("Production playback supports reading_mode: fast only; balanced remains experimental")
+    return validate_development_options(public)
