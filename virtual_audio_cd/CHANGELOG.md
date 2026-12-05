@@ -1,8 +1,8 @@
 # Changelog
 
-## 1.0.0 — planned first stable public release
+## 1.0.0 — first stable release
 
-Based on the validated 0.2.23 baseline. Release documentation, setup guides and known limitations; no intended playback-engine changes.
+Based on the validated 0.2.23 baseline. MIT licence, release documentation, setup guides and known limitations. No playback-engine changes from 0.2.23.
 
 ## 0.2.23
 
