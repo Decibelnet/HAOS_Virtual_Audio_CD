@@ -135,7 +135,9 @@ def run(device,Drive,VirtualWav,capacity,tag_test=False,auto_metadata=False,auto
         if artwork:
             print(f"Embedded front cover: {len(artwork[1])} bytes per WAV header",flush=True)
         first=next(iter(meta.values())) if meta else {}
-        companion.update(catalogue_ready="ON",album=first.get("album"),artist=first.get("album_artist"),
+        companion.update(catalogue_ready="ON",album_id=s.id+"-album" if sonic is not None else None,
+                         album=first.get("album") or ("Audio CD" if sonic is not None else None),
+                         artist=first.get("album_artist") or ("Unknown Artist" if sonic is not None else None),
                          artwork_available="ON" if artwork else "OFF",
                          metadata_source="musicbrainz" if meta else "generic")
         print(f"Published session {s.id}: {len(s.drive.tracks)} tracks; metadata={'MusicBrainz' if meta else 'generic'}",flush=True)
