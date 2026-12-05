@@ -396,8 +396,13 @@ def main():
     mode=options.get("reading_mode","fast")
     scheduler=options.get("scheduler","legacy")
     from drive_discovery import select
-    device=select(options.get("optical_device"))
-    print(f"Virtual Audio CD 0.2.13 — mode={mode}")
+    print(f"Virtual Audio CD 0.2.14 — mode={mode}")
+    configured=options.get("optical_device")
+    device=select(configured)
+    dynamic=options.get("dynamic_webdav",False) or options.get("presentation_protocol")=="opensubsonic"
+    diagnostic=any(options.get(k,False) for k in ("metadata_test","session_test","disc_state_test","concurrent_test","integrity_test"))
+    if device is None and (not dynamic or diagnostic):
+        raise ValueError("No accessible optical drive; select optical_device in configuration")
     if options.get("metadata_test",False):
         from metadata_diagnostic import run
         run(device)
@@ -437,7 +442,7 @@ def main():
         capacity=int(options.get("cache_size_mib",32))
         if not 1<=capacity<=128:
             raise ValueError("Cache size must be 1–128 MiB")
-        run(device,Drive,VirtualWav,capacity*1024*1024,tag_test=options.get("wav_tag_test",False),auto_metadata=options.get("auto_metadata",False),auto_artwork=options.get("auto_artwork",False),protocol=protocol,sonic_username=options.get("sonic_username",""),sonic_password=options.get("sonic_password",""))
+        run(device,Drive,VirtualWav,capacity*1024*1024,tag_test=options.get("wav_tag_test",False),auto_metadata=options.get("auto_metadata",False),auto_artwork=options.get("auto_artwork",False),protocol=protocol,sonic_username=options.get("sonic_username",""),sonic_password=options.get("sonic_password",""),configured_device=configured)
         return
     drive=Drive(device)
     tracks=drive.tracks
