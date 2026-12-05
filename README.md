@@ -48,6 +48,6 @@ The OpenSubsonic interface is intended for a trusted internal network; keep opti
 
 Online metadata and artwork lookup are opt-in. Enabling them sends the disc identifier/lookup information to [MusicBrainz](https://musicbrainz.org/) and relevant release information to [Cover Art Archive](https://coverartarchive.org/). Metadata and artwork can be cached locally; PCM audio is not permanently extracted by VACD. Music Assistant and players may maintain their own buffers or caches.
 
-VACD is an independent community project, not an official Home Assistant, Music Assistant or MusicBrainz product. It uses libcdio, libdiscid, Paho MQTT and other third-party components under their respective licences. The original source is publicly visible; a project-wide reuse licence has not yet been selected.
+VACD is an independent community project, not an official Home Assistant, Music Assistant or MusicBrainz product. It uses libcdio, libdiscid, Paho MQTT and other third-party components under their respective licences. Original VACD software and documentation are available under the [MIT License](LICENSE). Third-party software and content retain their respective licences.
 
 Report issues at [GitHub Issues](https://github.com/Decibelnet/HAOS_Virtual_Audio_CD/issues). Include versions, optical drive model, reproduction steps and sanitised logs; do not include passwords, authentication tokens or private network details.
