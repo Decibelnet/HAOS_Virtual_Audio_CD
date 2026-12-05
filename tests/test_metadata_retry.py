@@ -13,7 +13,7 @@ from companion import metadata_status
 DISC="Xi8v0fBOHAUQiRdN0hIOWqks0Wk-"
 TOC=[(1,0,150)]
 META={1:dict(title="Track",artist="Artist",album="Album",album_artist="Artist",
-             date="2003",track="1/1",disc="1",release_id="release")}
+             date="2003",track="1/1",disc="1",release_id="12345678-1234-1234-1234-123456789abc")}
 
 class Clock:
     def __init__(self):
@@ -89,6 +89,30 @@ class RetryTests(unittest.TestCase):
     def test_no_match_not_cached(self):
         with patch.object(cache,"lookup_exact",return_value=(None,"no exact match")):
             self.assertEqual(self.resolve(),(None,"no exact match"))
+        self.assertIsNone(cache.load(DISC,TOC))
+
+    def test_invalid_remote_metadata(self):
+        bad={1:dict(META[1],disc="not a number")}
+        with patch.object(cache,"lookup_exact",return_value=(bad,"unique exact match")):
+            self.assertEqual(self.resolve(),(None,"invalid metadata"))
+        self.assertIsNone(cache.load(DISC,TOC))
+
+    def test_late_success_not_cached(self):
+        def late(*args,**kwargs):
+            self.clock.now+=30
+            return META,"unique exact match"
+        with patch.object(cache,"lookup_exact",side_effect=late):
+            self.assertIsNone(self.resolve()[0])
+        self.assertIsNone(cache.load(DISC,TOC))
+
+    def test_nonfinite_retry_after(self):
+        for value in ("inf","nan","-inf"):
+            error=urllib.error.HTTPError("https://musicbrainz.org",429,"Limit",{"Retry-After":value},None)
+            self.assertEqual(cache.retry_after(error),0)
+
+    def test_corrupt_cache(self):
+        import json
+        cache.cache_path(DISC).write_text(json.dumps(dict(version=1,disc_id=DISC,toc=TOC,tracks={1:dict(META[1],title="x"*4097)})))
         self.assertIsNone(cache.load(DISC,TOC))
 
     def test_toc_mismatch(self):
