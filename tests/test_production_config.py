@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"virtual_audio_cd"))
-from production_config import validate_options
+from production_config import validate_options, validate_development_options, DIAGNOSTICS, PUBLIC_OPTIONS
 from artwork import fallback_cover
 
 class ProductionTests(unittest.TestCase):
@@ -31,16 +31,32 @@ class ProductionTests(unittest.TestCase):
                     validate_options({"sonic_password":password})
 
     def test_invalid_configuration(self):
-        for raw in ({"cache_size_mib":True},{"cache_size_mib":129},{"scheduler":"legacy"},
-                    {"reading_mode":"balanced"},{"auto_artwork":True},{"mqtt_companion":"false"},
-                    {"metadata_test":True,"integrity_test":True},{"wav_tag_test":True}):
+        for raw in ({"cache_size_mib":True},{"cache_size_mib":129},
+                    {"reading_mode":"balanced"},{"auto_artwork":True},{"mqtt_companion":"false"},{"presentation_protocol":"invalid"}):
             with self.subTest(raw=raw):
                 with self.assertRaises(ValueError):
                     validate_options({"sonic_password":"test",**raw})
 
     def test_explicit_legacy_webdav(self):
-        opts=validate_options({"presentation_protocol":"webdav","dynamic_webdav":False,"scheduler":"legacy"})
+        opts=validate_development_options({"presentation_protocol":"webdav","dynamic_webdav":False,"scheduler":"legacy"})
         self.assertEqual(opts["scheduler"],"legacy")
+
+    def test_retired_options_cannot_activate_diagnostics(self):
+        raw={"sonic_password":"test","scheduler":"legacy","dynamic_webdav":False,
+             **dict.fromkeys(DIAGNOSTICS,True)}
+        opts=validate_options(raw)
+        self.assertEqual(opts["scheduler"],"adaptive")
+        self.assertTrue(opts["dynamic_webdav"])
+        self.assertTrue(all(opts[k] is False for k in DIAGNOSTICS))
+
+    def test_public_schema_matches_runtime(self):
+        # Config schema is intentionally flat; check the exposed keys without PyYAML.
+        config=(Path(__file__).resolve().parents[1]/"virtual_audio_cd"/"config.yaml").read_text()
+        schema=config.split("\nschema:\n",1)[1]
+        keys={line.strip().split(":",1)[0] for line in schema.splitlines()
+              if line.startswith("  ") and not line.startswith("    ")}
+        self.assertEqual(keys,PUBLIC_OPTIONS)
+        self.assertIn("reading_mode: list(fast)",schema)
 
     def test_missing_and_invalid_fallback(self):
         with tempfile.TemporaryDirectory() as tmp:
