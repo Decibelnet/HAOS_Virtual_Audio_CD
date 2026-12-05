@@ -1,5 +1,9 @@
-# Virtual Audio CD 0.1.0
+# Virtual Audio CD
 
-Initial hardware-validation app. Stop Audio CD Benchmark and any other optical drive users before starting. Insert an audio CD. Select fast or balanced in Configuration, save and start. Check logs for virtual WAV sizes, header and byte-range self-test results. Stop before switching modes.
+Play physical audio CDs directly through Music Assistant using an optical drive connected to Home Assistant OS. VACD presents seekable virtual WAV tracks through OpenSubsonic; audio is read on demand, not permanently ripped to disk.
 
-No permanent audio extraction, no network service, no Music Assistant integration yet. Fast uses direct libcdio in eight-sector physical requests. Balanced uses GStreamer fragment mode. Tested on ordinary audio discs only; mixed-mode discs, disc changes, concurrency, cache and damaged media require additional validation.
+Select an accessible optical drive, set your OpenSubsonic password, start the app and add the OpenSubsonic source to Music Assistant. Optional MusicBrainz lookup, album artwork and MQTT discovery are available.
+
+See the **Documentation** tab for installation, configuration and setup instructions. OpenSubsonic is the recommended protocol. WebDAV is experimental and unauthenticated; leave optional LAN port exposure disabled.
+
+Tested on amd64 HAOS with a Slimtype eBAU108 USB drive. Other hardware is not yet validated.
