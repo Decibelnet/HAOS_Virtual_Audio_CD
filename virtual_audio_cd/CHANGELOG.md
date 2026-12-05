@@ -1,0 +1,34 @@
+# Changelog
+
+## 1.0.0 — planned first stable public release
+
+Based on the validated 0.2.23 baseline. Release documentation, setup guides and known limitations; no intended playback-engine changes.
+
+## 0.2.23
+
+- Simplified public configuration from 18 to 10 options.
+- Removed six diagnostic switches plus scheduler and dynamic_webdav from public schema.
+- Enforced Fast/adaptive dynamic playback internally; retired switches ignored in production.
+- Existing tested settings retained through HAOS upgrade.
+- 51 automated tests passed; recognised and unrecognised CD catalogue, artwork, MQTT and jukebox smoke tests passed.
+
+## 0.2.22
+
+- Production defaults, early credential/configuration validation, original logo/icon and bundled generic artwork.
+- 49 automated tests passed; eight end-to-end physical acceptance scenarios completed.
+- Invalid empty password rejection and recovery confirmed.
+
+## 0.2.18–0.2.21
+
+- HTTP request/connection limits, token authentication validation, lifecycle and queue hardening.
+- Metadata/cache validation, bounded artwork reads, stale-result isolation.
+- MQTT reconnect, discovery replay and shutdown reliability.
+
+## Earlier milestones
+
+- 0.2.15–0.2.17: MQTT companion, diagnostic album ID, automatic jukebox, non-audio/media recovery.
+- 0.2.8–0.2.14: OpenSubsonic, enhanced-CD boundaries, exact-match metadata selection and optical drive discovery.
+- 0.2.0–0.2.7: live disc sessions, dynamic WebDAV, metadata tags/cache and artwork.
+- 0.1.x: optical read benchmarks, virtual WAV ranges, adaptive reading and RAM cache.
+
+See [project history](https://github.com/Decibelnet/HAOS_Virtual_Audio_CD/blob/main/docs/PROJECT.md) for detailed evidence.
