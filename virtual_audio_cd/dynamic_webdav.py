@@ -80,7 +80,7 @@ class VirtualImage:
             raise ValueError("Negative range")
         return self.data[offset:offset+count]
 
-def run(device,Drive,VirtualWav,capacity,tag_test=False,auto_metadata=False,auto_artwork=False,protocol="webdav",sonic_username="",sonic_password="",configured_device=None,mqtt_companion=False):
+def run(device,Drive,VirtualWav,capacity,tag_test=False,auto_metadata=False,auto_artwork=False,protocol="webdav",sonic_username="",sonic_password="",configured_device=None,mqtt_companion=False,non_audio_error=()):
     from companion import Companion,metadata_status
     companion=Companion(mqtt_companion)
     catalogue=Catalogue()
@@ -95,6 +95,7 @@ def run(device,Drive,VirtualWav,capacity,tag_test=False,auto_metadata=False,auto
     previous=None
     unavailable_logged=False
     retry_at=0
+    non_audio=False
     results=Queue()
     pending=None
     lookup_worker=None
@@ -195,6 +196,9 @@ def run(device,Drive,VirtualWav,capacity,tag_test=False,auto_metadata=False,auto
                 if status!=previous or changed:
                     print(f"Media state: {STATES.get(status,status)}, changed={changed}",flush=True)
                     retry_at=0
+                    non_audio=False
+                    if session is None:
+                        companion.update(audio_cd_present=None if status==4 else "OFF")
                 previous=status
                 companion.update(drive_connected="ON",drive_state=STATES.get(status,"NO_INFO").lower(),
                                  disc_present="ON" if status==4 else "OFF" if status in (1,2) else None)
@@ -222,7 +226,7 @@ def run(device,Drive,VirtualWav,capacity,tag_test=False,auto_metadata=False,auto
                     publish(session,pending_meta)
                     pending=None
                     pending_meta=None
-                if status==4 and changed in (0,1) and session is None and time.monotonic()>=retry_at:
+                if status==4 and changed in (0,1) and session is None and not non_audio and time.monotonic()>=retry_at:
                     drive=None
                     try:
                         drive=Drive(device)
@@ -270,6 +274,14 @@ def run(device,Drive,VirtualWav,capacity,tag_test=False,auto_metadata=False,auto
                             catalogue.publish(files)
                             companion.update(catalogue_ready="ON",metadata_source="generic")
                             print(f"Published session {session.id}: {len(files)} tracks",flush=True)
+                    except non_audio_error:
+                        # Drive constructor closes its own handle on rejection.
+                        if drive is not None:
+                            drive.close()
+                        retire()
+                        non_audio=True
+                        companion.update(audio_cd_present="OFF")
+                        print("Non-audio disc detected; waiting for media change",flush=True)
                     except Exception as exc:
                         if drive is not None:
                             drive.close()
@@ -285,6 +297,7 @@ def run(device,Drive,VirtualWav,capacity,tag_test=False,auto_metadata=False,auto
                     os.close(fd)
                     fd=None
                 previous=None
+                non_audio=False
                 device=None
             stopping.wait(max(0,2-(time.monotonic()-begun)))
     finally:
