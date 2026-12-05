@@ -146,7 +146,7 @@ def server(catalogue, username, password, port=8765):
                     return q.get(name, [default])[0]
                 def reply(payload=None, error=None):
                     result = dict(status="ok", version="1.16.1",
-                                  type="Virtual Audio CD", serverVersion="0.2.15",
+                                  type="Virtual Audio CD", serverVersion="0.2.16",
                                   openSubsonic=True)
                     if error:
                         print(f"OpenSubsonic API error {command}: code={error[0]}; item={getattr(self, 'safe_item', '-')}", flush=True)
