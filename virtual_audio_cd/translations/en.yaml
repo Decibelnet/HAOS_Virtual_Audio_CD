@@ -1,0 +1,31 @@
+configuration:
+  mqtt_companion:
+    name: MQTT companion
+    description: Submit Virtual Audio CD status entities to MQTT for Home Assistant integration and automation.
+  optical_device:
+    name: Optical drive
+    description: Select the physical CD or DVD drive connected to your Home Assistant system.
+  presentation_protocol:
+    name: Presentation protocol
+    description: Choose how VACD presents audio to Music Assistant. OpenSubsonic is recommended. WebDAV is experimental and unauthenticated.
+  sonic_username:
+    name: OpenSubsonic username
+    description: Username used to connect Music Assistant to VACD.
+  sonic_password:
+    name: OpenSubsonic password
+    description: Set a unique password and use the same password in Music Assistant.
+  reading_mode:
+    name: CD reading mode
+    description: Fast prioritises responsive playback and is currently the only supported reading mode.
+  cache_size_mib:
+    name: Audio cache size (MiB)
+    description: "Maximum RAM allocated to cached CD audio sectors. Recommended: 32 MiB."
+  auto_metadata:
+    name: Automatic album identification
+    description: Retrieve album, artist and track names from MusicBrainz.
+  auto_artwork:
+    name: Automatic album artwork
+    description: Retrieve genuine album artwork from Cover Art Archive. Requires automatic album identification.
+  fallback_artwork:
+    name: Fallback album artwork
+    description: Display the bundled Virtual Audio CD cover when disc metadata is unavailable.
