@@ -16,6 +16,12 @@ class ProductionTests(unittest.TestCase):
         self.assertFalse(opts["auto_artwork"])
         self.assertFalse(opts["mqtt_companion"])
 
+    def test_verified_modes(self):
+        for mode in ("balanced","secure"):
+            opts=validate_options({"sonic_password":"test","reading_mode":mode})
+            self.assertEqual(opts["reading_mode"],mode)
+            self.assertEqual(opts["scheduler"],"adaptive")
+
     def test_existing_configuration(self):
         raw=dict(sonic_username="cd",sonic_password="existing password",optical_device="/dev/sr0",
                  presentation_protocol="opensubsonic",reading_mode="fast",scheduler="adaptive",
@@ -32,7 +38,7 @@ class ProductionTests(unittest.TestCase):
 
     def test_invalid_configuration(self):
         for raw in ({"cache_size_mib":True},{"cache_size_mib":129},
-                    {"reading_mode":"balanced"},{"auto_artwork":True},{"mqtt_companion":"false"},{"presentation_protocol":"invalid"}):
+                    {"reading_mode":"invalid"},{"auto_artwork":True},{"mqtt_companion":"false"},{"presentation_protocol":"invalid"}):
             with self.subTest(raw=raw):
                 with self.assertRaises(ValueError):
                     validate_options({"sonic_password":"test",**raw})
@@ -56,7 +62,7 @@ class ProductionTests(unittest.TestCase):
         keys={line.strip().split(":",1)[0] for line in schema.splitlines()
               if line.startswith("  ") and not line.startswith("    ")}
         self.assertEqual(keys,PUBLIC_OPTIONS)
-        self.assertIn("reading_mode: list(fast)",schema)
+        self.assertIn("reading_mode: list(fast|balanced|secure)",schema)
 
     def test_english_labels_cover_public_schema(self):
         # Translation format is intentionally flat and uses one line per field.
