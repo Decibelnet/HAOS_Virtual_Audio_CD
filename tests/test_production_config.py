@@ -58,6 +58,26 @@ class ProductionTests(unittest.TestCase):
         self.assertEqual(keys,PUBLIC_OPTIONS)
         self.assertIn("reading_mode: list(fast)",schema)
 
+    def test_english_labels_cover_public_schema(self):
+        # Translation format is intentionally flat and uses one line per field.
+        path=Path(__file__).resolve().parents[1]/"virtual_audio_cd"/"translations"/"en.yaml"
+        lines=path.read_text().splitlines()
+        self.assertEqual(lines[0],"configuration:")
+        labels={}
+        current=None
+        for line in lines[1:]:
+            if line.startswith("  ") and not line.startswith("    "):
+                current=line.strip().rstrip(":")
+                self.assertNotIn(current,labels)
+                labels[current]={}
+            elif line.startswith("    "):
+                key,value=line.strip().split(":",1)
+                labels[current][key]=value.strip()
+        self.assertEqual(set(labels),PUBLIC_OPTIONS)
+        for fields in labels.values():
+            self.assertEqual(set(fields),{"name","description"})
+            self.assertTrue(all(fields.values()))
+
     def test_missing_and_invalid_fallback(self):
         with tempfile.TemporaryDirectory() as tmp:
             path=Path(tmp)/"cover.jpg"
