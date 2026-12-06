@@ -53,7 +53,7 @@ class SonicCatalogue:
                 self.starred[item] = stamp
             return True
 
-    def publish(self, session, meta, artwork, files):
+    def publish(self, session, meta, artwork, files, refresh=False):
         sid = session.id
         album_id = sid + "-album"
         meta = meta or {}
@@ -61,7 +61,7 @@ class SonicCatalogue:
         album_name = first.get("album") or "Audio CD"
         album_artist = first.get("album_artist") or first.get("artist") or "Unknown Artist"
         year = str(first.get("date", ""))[:4]
-        cover = sid + "-cover"
+        cover = sid + ("-cover-recovered" if refresh else "-cover")
         artists = {}
         def artist_id(name):
             if name not in artists:
@@ -102,7 +102,14 @@ class SonicCatalogue:
         artist_rows = [dict(id=i, name=n, albumCount=1)
                        for n,i in artists.items()]
         with self.lock:
-            self.starred.clear()
+            if refresh:
+                if self.state is None or self.state[0] is not session or not session.valid.is_set() or not session.drive.valid.is_set():
+                    raise ValueError("Cannot refresh retired catalogue")
+                # Album/track identities stay stable. Artist identities can change.
+                self.starred = {key:value for key,value in self.starred.items()
+                                if key == album_id or key in {song["id"] for song in songs}}
+            else:
+                self.starred.clear()
             self.state = (session, album, artist_rows, songs, resources)
 
 def server(catalogue, username, password, port=8765):
@@ -185,7 +192,7 @@ def server(catalogue, username, password, port=8765):
                         album, artists, songs, resources = None, [], [], {}
                 item_id = arg("id")
                 # Only log our own opaque IDs, not arbitrary client input.
-                self.safe_item = item_id if re.fullmatch(r"[0-9a-f]{12}-(?:album|cover|track-[0-9]+|artist-[0-9]+)", item_id) else "-"
+                self.safe_item = item_id if re.fullmatch(r"[0-9a-f]{12}-(?:album|cover(?:-recovered)?|track-[0-9]+|artist-[0-9]+)", item_id) else "-"
                 self.stream_label = f"{url.path} item={self.safe_item}"
                 sid = album["id"].removesuffix("-album") if album else "-"
                 print(f"OpenSubsonic {command}: session={sid} tracks={len(songs)} item={self.safe_item}", flush=True)
@@ -244,7 +251,7 @@ def server(catalogue, username, password, port=8765):
                     else:
                         missing()
                 elif command in ("stream","download","getCoverArt"):
-                    valid_id = (item_id.endswith("-cover") if command == "getCoverArt" else "-track-" in item_id)
+                    valid_id = (item_id.endswith(("-cover","-cover-recovered")) if command == "getCoverArt" else "-track-" in item_id)
                     resource = resources.get(item_id) if valid_id else None
                     if resource is None:
                         if command == "getCoverArt":
