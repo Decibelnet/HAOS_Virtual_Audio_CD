@@ -199,7 +199,7 @@ def run(device,Drive,VirtualWav,capacity,tag_test=False,auto_metadata=False,auto
             sonic.publish(s,meta,artwork,files,refresh=True)
             catalogue.publish(files)
             first=next(iter(meta.values()))
-            companion.update(album=first["album"],artist=first["album_artist"],
+            companion.update(album_id=s.id+"-r1-album",album=first["album"],artist=first["album_artist"],
                              artwork_available="ON" if artwork else "OFF",
                              metadata_source="musicbrainz",musicbrainz_status="retrieved")
             print(f"Live metadata recovered: {s.id}; audio resources unchanged",flush=True)
