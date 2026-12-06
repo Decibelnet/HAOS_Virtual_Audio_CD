@@ -12,7 +12,7 @@ def validate_development_options(raw):
         if type(opts[key]) is not bool:
             raise ValueError(key+" must be true or false")
     for key,allowed in (("presentation_protocol",("webdav","opensubsonic")),
-                        ("reading_mode",("fast","balanced")),("scheduler",("legacy","batched","adaptive"))):
+                        ("reading_mode",("fast","balanced","secure")),("scheduler",("legacy","batched","adaptive"))):
         if opts[key] not in allowed:
             raise ValueError("Invalid "+key)
     if type(opts["cache_size_mib"]) is not int or not 1<=opts["cache_size_mib"]<=128:
@@ -25,8 +25,8 @@ def validate_development_options(raw):
         raise ValueError("Select an optical device in configuration")
     dynamic=opts["dynamic_webdav"] or opts["presentation_protocol"]=="opensubsonic"
     if not selected or selected==["wav_tag_test"]:
-        if dynamic and (opts["reading_mode"]!="fast" or opts["scheduler"]!="adaptive"):
-            raise ValueError("Dynamic playback requires reading_mode: fast and scheduler: adaptive")
+        if dynamic and opts["scheduler"]!="adaptive":
+            raise ValueError("Dynamic playback requires scheduler: adaptive")
         if opts["presentation_protocol"]=="opensubsonic":
             if opts["wav_tag_test"]:
                 raise ValueError("WAV tag test requires WebDAV")
@@ -55,6 +55,4 @@ def validate_options(raw):
     if not isinstance(raw,dict):
         raise ValueError("Configuration must be a mapping")
     public={key:value for key,value in raw.items() if key in PUBLIC_OPTIONS}
-    if public.get("reading_mode","fast")!="fast":
-        raise ValueError("Production playback supports reading_mode: fast only; balanced remains experimental")
     return validate_development_options(public)
