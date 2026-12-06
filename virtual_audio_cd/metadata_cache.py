@@ -103,7 +103,7 @@ def retry_after(exc):
         except (ValueError,TypeError,OverflowError):
             return 0
 
-def resolve(disc_id,physical,cancel,deadline,need_release=False):
+def resolve(disc_id,physical,cancel,deadline,need_release=False,attempts=3):
     global last_request,not_before
     meta=load(disc_id,physical)
     if meta is not None and (not need_release or all(m.get("release_id") for m in meta.values())):
@@ -113,7 +113,7 @@ def resolve(disc_id,physical,cancel,deadline,need_release=False):
         print("Legacy metadata cache: refreshing release ID for artwork",flush=True)
     print(f"Metadata cache miss: {disc_id}",flush=True)
     delay=0
-    for attempt in range(1,4):
+    for attempt in range(1,attempts+1):
         wait=max(delay,last_request+1.1-time.monotonic(),not_before-time.monotonic(),0)
         if time.monotonic()+wait>=deadline or cancel.wait(wait) or cancel.is_set():
             return fallback,"legacy cache fallback" if fallback else "lookup cancelled or retry exceeds deadline"
@@ -121,7 +121,7 @@ def resolve(disc_id,physical,cancel,deadline,need_release=False):
         if remaining<0.5:
             return fallback,"legacy cache fallback" if fallback else "lookup deadline"
         last_request=time.monotonic()
-        print(f"MusicBrainz attempt {attempt}/3",flush=True)
+        print(f"MusicBrainz attempt {attempt}/{attempts}",flush=True)
         try:
             meta,reason=lookup_exact(disc_id,physical,timeout=min(5,remaining),cancel=cancel,deadline=deadline)
             if cancel.is_set() or time.monotonic()>=deadline:
