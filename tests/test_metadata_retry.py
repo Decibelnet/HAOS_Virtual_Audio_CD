@@ -80,6 +80,17 @@ class RetryTests(unittest.TestCase):
             self.assertIsNone(self.resolve()[0])
             self.assertEqual(lookup.call_count,1)
 
+    def test_background_single_attempt_respects_retry_after(self):
+        error=urllib.error.HTTPError("https://musicbrainz.org",429,"Limit",{"Retry-After":"60"},None)
+        with patch.object(cache,"lookup_exact",side_effect=error) as lookup:
+            meta,reason=cache.resolve(DISC,TOC,self.clock,self.clock.now+10,attempts=1)
+            self.assertIsNone(meta)
+            self.assertEqual(lookup.call_count,1)
+            self.assertEqual(cache.not_before,160)
+            self.assertEqual(metadata_status(meta,reason),"service_unavailable")
+            meta,reason=cache.resolve(DISC,TOC,self.clock,self.clock.now+10,attempts=1)
+            self.assertEqual(lookup.call_count,1)
+
     def test_cache_without_network(self):
         cache.save(DISC,TOC,META)
         with patch.object(cache,"lookup_exact") as lookup:
