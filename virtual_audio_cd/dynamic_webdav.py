@@ -324,9 +324,11 @@ def run(device,Drive,VirtualWav,capacity,tag_test=False,auto_metadata=False,auto
                     background=False
                 if (session is not None and recovery is not None and pending is None
                         and recovery.ready(time.monotonic())
-                        and (lookup_worker is None or not lookup_worker.is_alive())):
+                        and (lookup_worker is None or not lookup_worker.is_alive())
+                        and results.empty()):
                     recovery.started()
                     background=True
+                    companion.update(musicbrainz_status="searching")
                     pending=time.monotonic()+(15 if auto_artwork else 10)
                     lookup_cancel=Event()
                     lookup_worker=Thread(target=lookup,args=(session.id,recovery.disc_id,recovery.physical,
