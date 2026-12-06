@@ -101,10 +101,13 @@ def run(device,Drive,VirtualWav,capacity,tag_test=False,auto_metadata=False,auto
     lookup_worker=None
     lookup_cancel=None
     pending_meta=None
-    def lookup(sid,disc_id,physical,cancel,deadline):
+    recovery=None
+    background=False
+    from metadata_recovery import Recovery
+    def lookup(sid,disc_id,physical,cancel,deadline,background=False):
         from metadata_cache import resolve,load
         try:
-            meta,reason=resolve(disc_id,physical,cancel,deadline-5 if auto_artwork else deadline,need_release=auto_artwork)
+            meta,reason=resolve(disc_id,physical,cancel,deadline-5 if auto_artwork else deadline,need_release=auto_artwork,attempts=1 if background else 3)
         except Exception as exc:
             meta,reason=load(disc_id,physical),f"{type(exc).__name__}: {exc}"
         if cancel.is_set() or time.monotonic()>=deadline:
@@ -176,12 +179,49 @@ def run(device,Drive,VirtualWav,capacity,tag_test=False,auto_metadata=False,auto
             print(f"Optional metadata publication failed: {type(exc).__name__}; using generic tracks",flush=True)
             companion.update(musicbrainz_status="error")
             publish_once(s)
+    def recover_metadata(s,meta,artwork):
+        # Never rebuild a WAV header or change an existing byte range.
+        # Only the OpenSubsonic catalogue and cover resource are replaced.
+        from metadata_cache import validate_metadata
+        from artwork import mime
+        try:
+            validate_metadata(meta,s.drive.tracks)
+            if artwork and (not isinstance(artwork[1],bytes) or mime(artwork[1])!=artwork[0]):
+                artwork=None
+            files={path:resource for path,resource in catalogue.snapshot().items()
+                   if path.endswith(".wav")}
+            if artwork:
+                kind,data=artwork
+                ext="jpg" if kind=="image/jpeg" else "png"
+                files[f"/cd/{s.id}/folder.{ext}"]=GuardedWav(s,VirtualImage(kind,data))
+            if not s.valid.is_set() or not s.drive.valid.is_set():
+                return False
+            sonic.publish(s,meta,artwork,files,refresh=True)
+            catalogue.publish(files)
+            first=next(iter(meta.values()))
+            companion.update(album=first["album"],artist=first["album_artist"],
+                             artwork_available="ON" if artwork else "OFF",
+                             metadata_source="musicbrainz",musicbrainz_status="retrieved")
+            print(f"Live metadata recovered: {s.id}; audio resources unchanged",flush=True)
+            return True
+        except (ValueError,TypeError,KeyError,AttributeError,IndexError,OverflowError) as exc:
+            print(f"Live metadata update rejected: {type(exc).__name__}",flush=True)
+            companion.update(musicbrainz_status="error")
+            return False
+    def schedule_recovery(reason):
+        if recovery is not None:
+            from metadata_cache import not_before
+            recovery.failed(reason,time.monotonic(),not_before)
+            if recovery.due is not None:
+                print(f"Background MusicBrainz retry scheduled in {max(0,recovery.due-time.monotonic()):.1f}s",flush=True)
     server=sonic_server(sonic,sonic_username,sonic_password) if sonic is not None else make_server(catalogue,8765)
     worker=Thread(target=server.serve_forever,daemon=True)
     signal.signal(signal.SIGTERM,lambda *_:stopping.set())
     signal.signal(signal.SIGINT,lambda *_:stopping.set())
     def retire():
-        nonlocal session,pending,pending_meta
+        nonlocal session,pending,pending_meta,recovery,background
+        recovery=None
+        background=False
         pending=None
         pending_meta=None
         companion.clear()
@@ -252,18 +292,47 @@ def run(device,Drive,VirtualWav,capacity,tag_test=False,auto_metadata=False,auto
                         pending_meta=meta
                         companion.update(musicbrainz_status=metadata_status(meta,reason))
                         if complete:
-                            publish(session,meta,artwork)
+                            if background:
+                                if meta:
+                                    recover_metadata(session,meta,artwork)
+                                else:
+                                    schedule_recovery(reason)
+                            else:
+                                publish(session,meta,artwork)
+                                if not meta:
+                                    schedule_recovery(reason)
                             pending=None
                             pending_meta=None
+                            background=False
                 if session is not None and pending and time.monotonic()>=pending:
                     if lookup_cancel is not None:
                         lookup_cancel.set()
                     print("Metadata/artwork deadline; publishing available metadata",flush=True)
                     if pending_meta is None:
                         companion.update(musicbrainz_status="timeout")
-                    publish(session,pending_meta)
+                    if background:
+                        if pending_meta:
+                            recover_metadata(session,pending_meta,None)
+                        else:
+                            schedule_recovery("lookup deadline")
+                    else:
+                        publish(session,pending_meta)
+                        if pending_meta is None:
+                            schedule_recovery("lookup deadline")
                     pending=None
                     pending_meta=None
+                    background=False
+                if (session is not None and recovery is not None and pending is None
+                        and recovery.ready(time.monotonic())
+                        and (lookup_worker is None or not lookup_worker.is_alive())):
+                    recovery.started()
+                    background=True
+                    pending=time.monotonic()+(15 if auto_artwork else 10)
+                    lookup_cancel=Event()
+                    lookup_worker=Thread(target=lookup,args=(session.id,recovery.disc_id,recovery.physical,
+                                                              lookup_cancel,pending,True),daemon=True)
+                    lookup_worker.start()
+                    print(f"Background MusicBrainz attempt: {session.id}",flush=True)
                 if status==4 and changed in (0,1) and session is None and not non_audio and time.monotonic()>=retry_at:
                     drive=None
                     try:
@@ -290,10 +359,13 @@ def run(device,Drive,VirtualWav,capacity,tag_test=False,auto_metadata=False,auto
                                 expected=[(n,offsets[n-first]-150,(offsets[n-first+1] if n<last else leadout)-150) for n in range(first,last+1)]
                                 if expected!=physical:
                                     raise ValueError("Physical TOC differs from libdiscid TOC")
+                                if sonic is not None:
+                                    recovery=Recovery(disc_id,physical)
                                 if lookup_worker is not None and lookup_worker.is_alive():
                                     print("Previous metadata lookup still active; using generic tracks",flush=True)
                                     companion.update(musicbrainz_status="busy")
                                     publish(session)
+                                    schedule_recovery("lookup deadline")
                                 else:
                                     pending=time.monotonic()+(23 if auto_artwork else 18)
                                     lookup_cancel=Event()
