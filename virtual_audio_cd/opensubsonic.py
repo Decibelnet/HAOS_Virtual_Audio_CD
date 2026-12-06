@@ -55,17 +55,18 @@ class SonicCatalogue:
 
     def publish(self, session, meta, artwork, files, refresh=False):
         sid = session.id
-        album_id = sid + "-album"
+        cid = sid + ("-r1" if refresh else "")
+        album_id = cid + "-album"
         meta = meta or {}
         first = meta.get(session.drive.tracks[0][0], {})
         album_name = first.get("album") or "Audio CD"
         album_artist = first.get("album_artist") or first.get("artist") or "Unknown Artist"
         year = str(first.get("date", ""))[:4]
-        cover = sid + ("-cover-recovered" if refresh else "-cover")
+        cover = cid + "-cover"
         artists = {}
         def artist_id(name):
             if name not in artists:
-                artists[name] = sid + "-artist-" + str(len(artists)+1+(100 if refresh else 0))
+                artists[name] = cid + "-artist-" + str(len(artists)+1)
             return artists[name]
         aid = artist_id(album_artist)
         created = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -74,7 +75,7 @@ class SonicCatalogue:
         for n, start, end in session.drive.tracks:
             m = meta.get(n, {})
             name = m.get("artist") or album_artist
-            track_id = sid + "-track-" + str(n)
+            track_id = cid + "-track-" + str(n)
             resource = files[f"/cd/{sid}/Track{n:02d}.wav"]
             resources[track_id] = resource
             song = dict(id=track_id, parent=album_id, albumId=album_id,
@@ -84,7 +85,7 @@ class SonicCatalogue:
                         contentType="audio/wav", suffix="wav", bitRate=1411,
                         samplingRate=44100, bitDepth=16, channelCount=2,
                         discNumber=int(m.get("disc") or 1), created=created,
-                        path=f"{sid}/Track{n:02d}.wav", type="music")
+                        path=f"{cid}/Track{n:02d}.wav", type="music")
             if year.isdigit():
                 song["year"] = int(year)
             if artwork:
@@ -112,9 +113,15 @@ class SonicCatalogue:
                     resources[sid + "-cover"] = resources[cover]
                 elif old_cover is not None:
                     resources[sid + "-cover"] = old_cover
-                # Album/track identities stay stable. Artist identities can change.
-                self.starred = {key:value for key,value in self.starred.items()
-                                if key == album_id or key in {song["id"] for song in songs}}
+                if self.state[1]["id"] != sid + "-album":
+                    raise ValueError("Catalogue already revised")
+                # Preserve old streaming URLs and migrate album/track favourites.
+                for song in songs:
+                    old_id = sid + "-track-" + str(song["track"])
+                    resources[old_id] = resources[song["id"]]
+                self.starred = {row["id"]:self.starred[row["id"].replace("-r1-","-",1)]
+                                for row in [album,*songs]
+                                if row["id"].replace("-r1-","-",1) in self.starred}
             else:
                 self.starred.clear()
             self.state = (session, album, artist_rows, songs, resources)
@@ -199,10 +206,16 @@ def server(catalogue, username, password, port=8765):
                         album, artists, songs, resources = None, [], [], {}
                 item_id = arg("id")
                 # Only log our own opaque IDs, not arbitrary client input.
-                self.safe_item = item_id if re.fullmatch(r"[0-9a-f]{12}-(?:album|cover(?:-recovered)?|track-[0-9]+|artist-[0-9]+)", item_id) else "-"
+                self.safe_item = item_id if re.fullmatch(r"[0-9a-f]{12}(?:-r1)?-(?:album|cover|track-[0-9]+|artist-[0-9]+)", item_id) else "-"
                 self.stream_label = f"{url.path} item={self.safe_item}"
-                sid = album["id"].removesuffix("-album") if album else "-"
+                sid = session.id if album else "-"
                 print(f"OpenSubsonic {command}: session={sid} tracks={len(songs)} item={self.safe_item}", flush=True)
+                # Resolve old album/song requests only for this physical session.
+                # Listings/search advertise the revised IDs exclusively.
+                lookup_id = item_id
+                if album and album["id"] == sid + "-r1-album":
+                    if item_id == sid + "-album" or re.fullmatch(re.escape(sid)+r"-track-[0-9]+",item_id):
+                        lookup_id = item_id.replace(sid+"-",sid+"-r1-",1)
                 def page(rows, count, offset):
                     try:
                         n = max(0,min(500,int(arg(count,"500"))))
@@ -223,12 +236,12 @@ def server(catalogue, username, password, port=8765):
                 elif command == "getAlbumList2":
                     reply({"albumList2":{"album":page([album] if album else [],"size","offset")}})
                 elif command == "getAlbum":
-                    if album and item_id == album["id"]:
+                    if album and lookup_id == album["id"]:
                         reply({"album":dict(album,song=songs)})
                     else:
                         missing()
                 elif command == "getAlbumInfo2":
-                    if album and item_id == album["id"]:
+                    if album and lookup_id == album["id"]:
                         reply({"albumInfo":{}})
                     else:
                         missing()
@@ -252,7 +265,7 @@ def server(catalogue, username, password, port=8765):
                         "album":page([album] if album and matches(album) else [],"albumCount","albumOffset"),
                         "song":page([s for s in songs if matches(s)],"songCount","songOffset")}})
                 elif command == "getSong":
-                    song = next((s for s in songs if s["id"] == item_id),None)
+                    song = next((s for s in songs if s["id"] == lookup_id),None)
                     if song:
                         reply({"song":song})
                     else:
@@ -281,6 +294,8 @@ def server(catalogue, username, password, port=8765):
                                        "song":[s for s in songs if "starred" in s]}})
                 elif command in ("star","unstar"):
                     ids = [item for key in ("id","albumId","artistId") for item in q.get(key,[])]
+                    if album and album["id"] == sid + "-r1-album":
+                        ids = [i.replace(sid+"-",sid+"-r1-",1) if i == sid+"-album" or re.fullmatch(re.escape(sid)+r"-track-[0-9]+",i) else i for i in ids]
                     if catalogue.set_starred(ids, command == "star"):
                         reply()
                     else:
