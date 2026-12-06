@@ -7,7 +7,7 @@ import time
 import urllib.request
 
 FIELDS={
-    "server_url":("Server URL","sensor","mdi:server-network"),
+    "server_url":("OpenSubsonic server URL","sensor","mdi:server-network"),
     "drive_state":("Drive state","sensor","mdi:disc-player"),
     "drive_connected":("Drive connected","binary_sensor","mdi:usb"),
     "disc_present":("Disc present","binary_sensor","mdi:disc"),
