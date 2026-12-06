@@ -43,6 +43,49 @@ class HTTPTests(unittest.TestCase):
         self.assertEqual(self.request(port,path+query+"&u=cd")[0],400)
         self.assertEqual(self.request(port,path+query+"&"+"x=1&"*129)[0],400)
 
+    def test_revised_catalogue_http_aliases(self):
+        from types import SimpleNamespace
+        sid="abcdef123456"
+        session=SimpleNamespace(id=sid,valid=threading.Event(),
+                    drive=SimpleNamespace(valid=threading.Event(),tracks=[(1,0,150)]))
+        session.valid.set()
+        session.drive.valid.set()
+        class Resource:
+            size=16
+            content_type="audio/wav"
+            def read_at(self,offset,count):
+                return b"0123456789abcdef"[offset:offset+count]
+            def check(self):
+                if not session.valid.is_set():
+                    raise OSError("retired")
+        track=Resource()
+        files={f"/cd/{sid}/Track01.wav":track}
+        cat=SonicCatalogue()
+        cat.publish(session,None,None,files)
+        port=self.start(server(cat,"cd","test-secret",0))
+        token=hashlib.md5(b"test-secretsalt",usedforsecurity=False).hexdigest()
+        def call(command,item="",headers=None):
+            query=urlencode(dict(u="cd",s="salt",t=token,id=item))
+            return self.request(port,"/rest/"+command+".view?"+query,headers=headers)
+        def payload(command,item=""):
+            return json.loads(call(command,item)[1])["subsonic-response"]
+        old=sid+"-track-1"
+        new=sid+"-r1-track-1"
+        self.assertEqual(call("stream",old,{"Range":"bytes=2-5"}),(206,b"2345"))
+        meta={1:dict(title="Recovered",album="Album",artist="Artist",album_artist="Artist",disc="1")}
+        cat.publish(session,meta,None,files,refresh=True)
+        self.assertEqual([a["id"] for a in payload("getAlbumList2")["albumList2"]["album"]],[sid+"-r1-album"])
+        self.assertEqual(payload("getAlbum",sid+"-album")["album"]["song"][0]["id"],new)
+        self.assertEqual(payload("getSong",old)["song"]["title"],"Recovered")
+        self.assertEqual(payload("getSong",new)["song"]["title"],"Recovered")
+        for item in (old,new):
+            self.assertEqual(call("stream",item,{"Range":"bytes=2-5"}),(206,b"2345"))
+        session.valid.clear()
+        cat.clear()
+        for item in (old,new):
+            self.assertEqual(call("stream",item)[0],404)
+            self.assertEqual(payload("getSong",item)["status"],"failed")
+
     def test_request_limits(self):
         port=self.start(make_server({},0,host="127.0.0.1"))
         self.assertEqual(self.request(port,"/"+"x"*8192)[0],414)
