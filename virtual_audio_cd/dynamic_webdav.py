@@ -80,7 +80,7 @@ class VirtualImage:
             raise ValueError("Negative range")
         return self.data[offset:offset+count]
 
-def run(device,Drive,VirtualWav,capacity,tag_test=False,auto_metadata=False,auto_artwork=False,protocol="webdav",sonic_username="",sonic_password="",configured_device=None,mqtt_companion=False,non_audio_error=(),fallback_artwork=False):
+def run(device,Drive,VirtualWav,capacity,tag_test=False,auto_metadata=False,auto_artwork=False,protocol="webdav",sonic_username="",sonic_password="",configured_device=None,mqtt_companion=False,non_audio_error=(),fallback_artwork=False,reading_mode="fast"):
     from companion import Companion,metadata_status
     companion=Companion(mqtt_companion)
     catalogue=Catalogue()
@@ -240,7 +240,7 @@ def run(device,Drive,VirtualWav,capacity,tag_test=False,auto_metadata=False,auto
         print(f"Retired session {s.id}: cache sectors={len(s.reader.cache)}, worker stopped={not s.reader.worker.is_alive()}",flush=True)
         session=None
     worker.start()
-    print(f"Dynamic {protocol} ready: port=8765; Fast/adaptive; empty until disc detected",flush=True)
+    print(f"Dynamic {protocol} ready: port=8765; {reading_mode}/adaptive; empty until disc detected",flush=True)
     try:
         while not stopping.is_set():
             begun=time.monotonic()
