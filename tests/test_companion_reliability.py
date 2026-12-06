@@ -122,6 +122,7 @@ class CompanionTests(unittest.TestCase):
         self.assertEqual(len(configs),2)
         for cfg in configs:
             self.assertEqual(cfg["entity_category"],"diagnostic")
+            self.assertEqual(cfg["name"],"OpenSubsonic server URL")
             self.assertEqual(cfg["value_template"],"{{ value_json.server_url }}")
         states=[json.loads(payload) for topic,payload,_ in second if topic.endswith("/state")]
         self.assertTrue(all(s["server_url"]==c.state["server_url"] for s in states))
