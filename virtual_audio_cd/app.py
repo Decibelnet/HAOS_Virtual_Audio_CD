@@ -120,17 +120,20 @@ class Drive:
             self.handle = None
 
 class Balanced:
-    def __init__(self, device, origin):
+    def __init__(self, device, origin, paranoia_mode=2):
         import gi
         gi.require_version("Gst","1.0")
         from gi.repository import Gst
         Gst.init(None)
         self.Gst, self.origin = Gst, origin
-        self.pipeline = Gst.parse_launch("cdparanoiasrc name=source mode=continuous paranoia-mode=2 ! audio/x-raw,format=S16LE,rate=44100,channels=2 ! appsink name=sink sync=false max-buffers=1 drop=false")
-        self.pipeline.get_by_name("source").set_property("device",device)
-        self.sink = self.pipeline.get_by_name("sink")
+        self.pipeline = Gst.parse_launch(f"cdparanoiasrc name=source mode=continuous paranoia-mode={paranoia_mode} ! audio/x-raw,format=S16LE,rate=44100,channels=2 ! appsink name=sink sync=false max-buffers=1 drop=false")
         self.next_pos = None
         try:
+            source=self.pipeline.get_by_name("source")
+            source.set_property("device",device)
+            source.connect("transport-error",self.report_error,"transport")
+            source.connect("uncorrected-error",self.report_error,"uncorrected")
+            self.sink = self.pipeline.get_by_name("sink")
             self.pipeline.set_state(Gst.State.PAUSED)
             _,state,_ = self.pipeline.get_state(30*Gst.SECOND)
             if state != Gst.State.PAUSED:
@@ -138,6 +141,9 @@ class Balanced:
         except BaseException:
             self.close()
             raise
+    @staticmethod
+    def report_error(source,sector,kind):
+        print(f"GStreamer optical {kind} error: sector={sector}",flush=True)
     def sectors(self,pos,count):
         g=self.Gst
         if self.next_pos != pos:
@@ -156,7 +162,10 @@ class Balanced:
             if sample is None:
                 msg=self.pipeline.get_bus().pop_filtered(g.MessageType.ERROR|g.MessageType.EOS)
                 if msg or self.sink.get_property("eos"):
-                    raise OSError("GStreamer stream ended or failed")
+                    if msg and msg.type==g.MessageType.ERROR:
+                        error,debug=msg.parse_error()
+                        raise OSError(f"GStreamer read failed: {error.message}")
+                    raise OSError("GStreamer stream ended")
                 continue
             buf=sample.get_buffer()
             data.extend(buf.extract_dup(0,buf.get_size()))
@@ -166,6 +175,34 @@ class Balanced:
         return bytes(data)
     def close(self):
         self.pipeline.set_state(self.Gst.State.NULL)
+
+GSTREAMER_PROFILES={"balanced":6,"secure":255}
+
+class VerifiedDrive:
+    """Own a single continuous GStreamer reader with the validated libcdio TOC."""
+    def __init__(self,device,mode):
+        toc=Drive(device)
+        try:
+            self.tracks=list(toc.tracks)
+        finally:
+            toc.close()
+        # Continuous GStreamer time must map linearly to physical audio LSNs.
+        # Do not silently return the wrong sectors on interleaved data discs.
+        if any(a[2]!=b[1] or a[0]+1!=b[0] for a,b in zip(self.tracks,self.tracks[1:])):
+            raise OSError("GStreamer requires contiguous audio tracks; select Fast for this disc")
+        self.reader=None
+        self.device=device
+        self.profile=GSTREAMER_PROFILES[mode]
+        print(f"GStreamer {mode}: paranoia-mode={self.profile}",flush=True)
+    def sectors(self,pos,count):
+        # Lazy preroll after TOC identification, on the scheduler's only reader.
+        if self.reader is None:
+            self.reader=Balanced(self.device,self.tracks[0][1],self.profile)
+        return self.reader.sectors(pos,count)
+    def close(self):
+        if self.reader is not None:
+            self.reader.close()
+            self.reader=None
 
 class CachedReader:
     """Bounded sector LRU; single session, serialised access, no disk writes."""
@@ -450,13 +487,14 @@ def main():
     if protocol=="opensubsonic" and options.get("wav_tag_test",False):
         raise ValueError("WAV tag test requires WebDAV")
     if options.get("dynamic_webdav",False) or protocol=="opensubsonic":
-        if mode!="fast" or scheduler!="adaptive":
-            raise ValueError("Dynamic WebDAV requires Fast/adaptive")
+        if scheduler!="adaptive":
+            raise ValueError("Dynamic playback requires adaptive scheduler")
+        drive_factory=Drive if mode=="fast" else lambda device:VerifiedDrive(device,mode)
         from dynamic_webdav import run
         capacity=int(options.get("cache_size_mib",32))
         if not 1<=capacity<=128:
             raise ValueError("Cache size must be 1–128 MiB")
-        run(device,Drive,VirtualWav,capacity*1024*1024,tag_test=options.get("wav_tag_test",False),auto_metadata=options.get("auto_metadata",False),auto_artwork=options.get("auto_artwork",False),protocol=protocol,sonic_username=options.get("sonic_username",""),sonic_password=options.get("sonic_password",""),configured_device=configured,mqtt_companion=options.get("mqtt_companion",False),non_audio_error=NonAudioDiscError,fallback_artwork=options["fallback_artwork"])
+        run(device,drive_factory,VirtualWav,capacity*1024*1024,tag_test=options.get("wav_tag_test",False),auto_metadata=options.get("auto_metadata",False),auto_artwork=options.get("auto_artwork",False),protocol=protocol,sonic_username=options.get("sonic_username",""),sonic_password=options.get("sonic_password",""),configured_device=configured,mqtt_companion=options.get("mqtt_companion",False),non_audio_error=NonAudioDiscError,fallback_artwork=options["fallback_artwork"],reading_mode=mode)
         return
     drive=Drive(device)
     tracks=drive.tracks
