@@ -16,7 +16,7 @@ configuration:
     description: Set a unique password and use the same password in Music Assistant.
   reading_mode:
     name: CD reading mode
-    description: Fast prioritises responsive playback and is currently the only supported reading mode.
+    description: Fast prioritises responsiveness. Balanced uses GStreamer with fragment and overlap verification. Secure uses maximum available correction and may increase startup and seeking delays.
   cache_size_mib:
     name: Audio cache size (MiB)
     description: "Maximum RAM allocated to cached CD audio sectors. Recommended: 32 MiB."
