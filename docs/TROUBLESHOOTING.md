@@ -5,7 +5,7 @@
 - For OpenSubsonic, set a nonempty username and password. Check the exact configuration error in the log.
 - Connect the selected optical drive before starting. If Supervisor rejects the selected device, reconnect it or select the correct optical alias. Refresh the browser if its device list is stale.
 - Select an optical drive, not another block device. Stop other applications using the drive.
-- Use Fast; Balanced and the retired diagnostic switches are development-only.
+- Start with Fast; try Balanced or Secure for difficult discs. Retired diagnostic switches remain unavailable. Stronger correction cannot repair defects already recorded in the audio.
 - Enable auto_metadata if auto_artwork is enabled.
 
 ## Music Assistant cannot connect
