@@ -47,17 +47,25 @@ class RecoveryTests(unittest.TestCase):
         meta={1:dict(title="New track",album="New album",artist="Artist",album_artist="Artist",date="2000",disc="1")}
         cat.publish(s,meta,("image/png",b"new"),{prefix+"Track01.wav":track,prefix+"folder.png":new_cover},refresh=True)
         after=cat.snapshot()
-        self.assertEqual(before[1]["id"],after[1]["id"])
-        self.assertEqual(after[3][0]["id"],tid)
+        self.assertEqual(after[1]["id"],s.id+"-r1-album")
+        revised=after[3][0]["id"]
+        self.assertEqual(revised,s.id+"-r1-track-1")
+        self.assertNotEqual(revised,tid)
+        self.assertIs(after[4][revised],before[4][tid])
         self.assertEqual(after[3][0]["size"],before[3][0]["size"])
         self.assertIs(after[4][tid],before[4][tid])
         self.assertIn("starred",after[3][0])
         self.assertEqual(after[1]["name"],"New album")
         self.assertNotEqual(before[1]["coverArt"],after[1]["coverArt"])
         self.assertIs(after[4][after[1]["coverArt"]],new_cover)
+        self.assertIs(after[4][before[1]["coverArt"]],new_cover)
+        with self.assertRaises(ValueError):
+            cat.publish(s,meta,None,{prefix+"Track01.wav":track},refresh=True)
         s.valid.clear()
         with self.assertRaises(ValueError):
             cat.publish(s,meta,None,{prefix+"Track01.wav":track},refresh=True)
+        cat.clear()
+        self.assertIsNone(cat.snapshot())
 
 if __name__=="__main__":
     unittest.main()
