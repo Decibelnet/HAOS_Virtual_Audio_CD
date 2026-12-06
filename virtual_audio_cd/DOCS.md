@@ -26,7 +26,7 @@ Set a unique, nonempty OpenSubsonic password, save and start. The app starts wit
 | presentation_protocol | opensubsonic | Recommended; WebDAV is experimental and unauthenticated. |
 | sonic_username | cd | OpenSubsonic username. |
 | sonic_password | empty | Set a unique password before starting OpenSubsonic. |
-| reading_mode | fast | Only Fast is currently supported in production. |
+| reading_mode | fast | Fast (default): direct adaptive reading; Balanced: GStreamer paranoia mode 6; Secure: GStreamer paranoia mode 255 for stronger correction. Stronger correction may increase read latency and cannot repair audio already recorded incorrectly. |
 | cache_size_mib | 32 | PCM cache limit, 1–128 MiB; not a total process memory limit. |
 | auto_metadata | false | Allow online exact-disc MusicBrainz lookup. |
 | auto_artwork | false | Allow cover art lookup; requires auto_metadata. |
@@ -59,6 +59,6 @@ Enable mqtt_companion when a supported broker is available. Home Assistant MQTT 
 
 ## Limitations and help
 
-See [troubleshooting](https://github.com/Decibelnet/HAOS_Virtual_Audio_CD/blob/main/docs/TROUBLESHOOTING.md). Only the tested amd64 hardware/software combination is validated. WebDAV remains experimental; use OpenSubsonic for live CD browsing. Music Assistant can continue playing previously buffered audio after ejection. Fast mode does not implement full secure-ripping error correction; damaged discs are not certified.
+See [troubleshooting](https://github.com/Decibelnet/HAOS_Virtual_Audio_CD/blob/main/docs/TROUBLESHOOTING.md). Only the tested amd64 hardware/software combination is validated. WebDAV remains experimental; use OpenSubsonic for live CD browsing. Music Assistant can continue playing previously buffered audio after ejection. Fast mode does not implement full secure-ripping error correction. Balanced and Secure provide stronger read correction, but damaged discs are not certified.
 
 Report issues with sanitised logs and version/drive details at the project GitHub repository.
