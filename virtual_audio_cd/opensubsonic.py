@@ -65,7 +65,7 @@ class SonicCatalogue:
         artists = {}
         def artist_id(name):
             if name not in artists:
-                artists[name] = sid + "-artist-" + str(len(artists)+1)
+                artists[name] = sid + "-artist-" + str(len(artists)+1+(100 if refresh else 0))
             return artists[name]
         aid = artist_id(album_artist)
         created = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -105,6 +105,13 @@ class SonicCatalogue:
             if refresh:
                 if self.state is None or self.state[0] is not session or not session.valid.is_set() or not session.drive.valid.is_set():
                     raise ValueError("Cannot refresh retired catalogue")
+                # Existing queue items may still refer to the old cover ID.
+                # Keep that address valid, but advertise the new ID for cache busting.
+                old_cover = self.state[4].get(sid + "-cover")
+                if artwork:
+                    resources[sid + "-cover"] = resources[cover]
+                elif old_cover is not None:
+                    resources[sid + "-cover"] = old_cover
                 # Album/track identities stay stable. Artist identities can change.
                 self.starred = {key:value for key,value in self.starred.items()
                                 if key == album_id or key in {song["id"] for song in songs}}
