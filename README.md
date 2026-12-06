@@ -9,7 +9,7 @@ VACD reads the inserted disc on demand, presents seekable CD-quality virtual WAV
 ## Features
 
 - Native CD audio: stereo 44.1 kHz, 16-bit PCM, without lossy transcoding by VACD.
-- Adaptive optical reading with a bounded in-memory PCM cache.
+- Adaptive optical reading with a bounded in-memory PCM cache and selectable Fast, Balanced and Secure reading modes.
 - Play, pause, resume, seek, skip and audibly gapless transitions on the tested system.
 - Automatic disc detection, safe session replacement and USB drive recovery.
 - Optional exact-disc MusicBrainz metadata and Cover Art Archive artwork, with persistent metadata/artwork caches.
