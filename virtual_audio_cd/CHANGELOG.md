@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.1.0 — metadata recovery and selectable reading correction
+
+- Background MusicBrainz metadata recovery, with Retry-After handling.
+- Revised catalogue identifiers refresh recovered metadata while preserving existing session streaming aliases.
+- Selectable Fast, Balanced and Secure reading modes; Fast remains the default.
+- Lazy GStreamer verified readers integrated with adaptive scheduling and optical error logging.
+- Hardware testing reported responsive playback controls with stronger correction. The observed CD-R audio glitch remained unchanged; a recording defect is suspected but not proven. Recovery effectiveness on damaged discs remains unverified.
+
 ## 1.0.0 — first stable release
 
 Based on the validated 0.2.23 baseline. MIT licence, release documentation, setup guides and known limitations. No playback-engine changes from 0.2.23.
