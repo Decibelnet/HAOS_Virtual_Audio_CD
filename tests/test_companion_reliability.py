@@ -15,6 +15,15 @@ class CompanionTests(unittest.TestCase):
         c.enabled=True
         return c
 
+    def test_server_url_survives_disc_changes(self):
+        with patch("companion.socket.gethostname",return_value="5ec651ff-virtual-audio-cd"):
+            c=self.instance()
+        expected="http://5ec651ff-virtual-audio-cd:8765"
+        self.assertEqual(c.take_snapshot()["server_url"],expected)
+        c.update(album="Test",catalogue_ready="ON")
+        c.clear()
+        self.assertEqual(c.take_snapshot()["server_url"],expected)
+
     def test_snapshot_isolation(self):
         c=self.instance()
         c.update(album="A",album_id="a-album",catalogue_ready="ON")
@@ -109,7 +118,13 @@ class CompanionTests(unittest.TestCase):
         self.assertEqual([cl.host for cl in clients],["broker1","broker2"])
         second=[(topic,payload,kw) for idx,topic,payload,kw in records if idx==1]
         self.assertEqual(sum(topic.endswith("/config") for topic,_,_ in second),2*len(FIELDS))
+        configs=[json.loads(payload) for topic,payload,_ in second if topic.endswith("/server_url/config")]
+        self.assertEqual(len(configs),2)
+        for cfg in configs:
+            self.assertEqual(cfg["entity_category"],"diagnostic")
+            self.assertEqual(cfg["value_template"],"{{ value_json.server_url }}")
         states=[json.loads(payload) for topic,payload,_ in second if topic.endswith("/state")]
+        self.assertTrue(all(s["server_url"]==c.state["server_url"] for s in states))
         self.assertEqual([s["album_id"] for s in states],["replacement-album","newest-album"])
         self.assertEqual(second[0][1],"offline")
         self.assertEqual(second[-1][1],"offline")
