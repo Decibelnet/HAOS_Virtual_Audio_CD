@@ -7,6 +7,7 @@ import time
 import urllib.request
 
 FIELDS={
+    "server_url":("Server URL","sensor","mdi:server-network"),
     "drive_state":("Drive state","sensor","mdi:disc-player"),
     "drive_connected":("Drive connected","binary_sensor","mdi:usb"),
     "disc_present":("Disc present","binary_sensor","mdi:disc"),
@@ -44,7 +45,7 @@ class Companion:
         self.lock=threading.Lock()
         self.changed=threading.Event()
         self.stop=threading.Event()
-        self.state={**EMPTY,"drive_state":"unknown","drive_connected":"OFF","disc_present":None}
+        self.state={**EMPTY,"server_url":f"http://{socket.gethostname()}:8765","drive_state":"unknown","drive_connected":"OFF","disc_present":None}
         self.thread=None
         if enabled:
             self.thread=threading.Thread(target=self.run,daemon=True,name="vacd-mqtt")
@@ -96,7 +97,7 @@ class Companion:
                     cfg.update(payload_on="ON",payload_off="OFF")
                 if key=="disc_duration":
                     cfg.update(device_class="duration",unit_of_measurement="s",suggested_display_precision=0)
-                if key=="album_id":
+                if key in ("album_id","server_url"):
                     cfg["entity_category"]="diagnostic"
                 enums={"drive_state":["unknown","no_info","no_disc","tray_open","drive_not_ready","disc_ok","disconnected","error"],
                        "musicbrainz_status":["idle","searching","retrieved","cached","not_found","ambiguous","service_unavailable","timeout","error","disabled","busy"],
