@@ -148,7 +148,8 @@ class Balanced:
     def sectors(self,pos,count):
         g=self.Gst
         reposition = self.next_pos != pos
-        seek_started = time.monotonic() if diag.enabled and reposition else None
+        read_started = time.monotonic() if diag.enabled else None
+        seek_started = read_started if reposition else None
         if reposition:
             target=((pos-self.origin)*g.SECOND+74)//75
             if not self.pipeline.seek_simple(g.Format.TIME,g.SeekFlags.FLUSH|g.SeekFlags.ACCURATE,target):
@@ -178,6 +179,8 @@ class Balanced:
         if len(data)!=count*SECTOR:
             raise OSError("Unexpected GStreamer buffer size")
         self.next_pos=pos+count
+        if read_started is not None and not reposition:
+            diag.observe("gst_sequential_read",time.monotonic()-read_started,count)
         return bytes(data)
     def close(self):
         self.pipeline.set_state(self.Gst.State.NULL)
