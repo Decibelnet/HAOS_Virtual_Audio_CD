@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.3.0-dev.1 — playback diagnostics
+
+- Opt-in Audio read diagnostics setting, disabled by default.
+- Cumulative queue wait, request wait, full-request cache hits/misses, physical read timing and sectors, GStreamer initialization, seek-to-first-sample and sequential read timing, HTTP first-data/read timing and concurrent audio streams.
+- No change to scheduler policy, cache capacity, optical error correction or playback protocol. Timing instrumentation may introduce small overhead when enabled.
+- Balanced-mode physical validation pending.
+
 ## 1.2.1 — startup reliability
 
 - Initialize Python typing and metadata recovery before starting the MQTT companion worker to address a suspected intermittent import race on startup.
