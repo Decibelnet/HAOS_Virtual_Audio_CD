@@ -92,7 +92,7 @@ class Companion:
                      "value_template":"{{ value_json."+key+" }}",
                      "availability_topic":availability,"icon":icon,
                      "device":{"identifiers":[node],"name":"Virtual Audio CD",
-                               "manufacturer":"Decibelnet","model":"Virtual Audio CD","sw_version":"1.3.0-dev.1"}}
+                               "manufacturer":"Decibelnet","model":"Virtual Audio CD","sw_version":"1.3.0-dev.2"}}
                 if component=="binary_sensor":
                     cfg.update(payload_on="ON",payload_off="OFF")
                 if key=="disc_duration":
