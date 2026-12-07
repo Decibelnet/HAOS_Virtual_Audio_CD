@@ -29,6 +29,8 @@ Set a unique, nonempty OpenSubsonic password, save and start. The app starts wit
 | reading_mode | fast | Fast (default): direct adaptive reading; Balanced: GStreamer paranoia mode 6; Secure: GStreamer paranoia mode 255 for stronger correction. Stronger correction may increase read latency and cannot repair audio already recorded incorrectly. |
 | cache_size_mib | 32 | PCM cache limit, 1–128 MiB; not a total process memory limit. |
 | auto_metadata | false | Allow online exact-disc MusicBrainz lookup. |
+| preferred_country | none | Preferred MusicBrainz release country. UK (GB) falls back to Europe (XE), then Worldwide (XW). |
+| prefer_standalone | true | Prefer standalone single-disc albums over multi-disc collections when verified recording identities agree. |
 | auto_artwork | false | Allow cover art lookup; requires auto_metadata. |
 | fallback_artwork | true | Bundled offline artwork for generic discs with no metadata. |
 | mqtt_companion | false | Optional Home Assistant discovery and read-only states. |
@@ -52,6 +54,8 @@ Each insertion creates new session identifiers. Old library entries, favourites 
 Enable auto_metadata and auto_artwork for online identification. Exact disc matches are preferred; missing, ambiguous or unavailable results fall back to generic names. A known album without cover art may have no image; the bundled Unknown Artist cover is intended for generic discs only. Artwork available in MQTT means a cover is served, whether genuine or fallback.
 
 Disc IDs and TOC-related lookup data are sent to MusicBrainz; release identifiers are used for Cover Art Archive. Metadata and artwork caches reside under the app's /data directory. The bounded PCM cache is in RAM, and VACD creates no permanent audio files. Other software may buffer audio separately.
+
+When multiple verified MusicBrainz releases match an inserted disc, VACD can use the preferred release country and standalone album preference to resolve ambiguity. Conflicting recording identities remain subject to the existing safeguards. Metadata caches are isolated by preference settings, allowing identification to be reconsidered when configuration changes. The selected release may not represent the exact physical pressing.
 
 ## Optional MQTT and jukebox
 
