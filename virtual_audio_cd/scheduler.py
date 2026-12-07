@@ -2,6 +2,7 @@
 from collections import OrderedDict, deque
 from threading import Condition, Event, Thread
 import time
+import read_diagnostics as diag
 
 SECTOR=2352
 MAX_PENDING=32
@@ -53,13 +54,21 @@ class ScheduledReader:
             data=self.cached(pos,count)
             if data is not None:
                 self.hits+=count
+                if diag.enabled:
+                    diag.observe("cache_hit",units=count)
                 return data
             if len(self.pending)>=self.max_pending:
                 raise OSError("Scheduler request queue full")
             req={"pos":pos,"count":count,"end":end,"done":Event(),"queued":time.monotonic()}
             self.pending.append(req)
+            if diag.enabled:
+                diag.observe("cache_miss",units=count)
+                diag.observe("queue_depth",len(self.pending))
             self.cv.notify()
         req["done"].wait()
+        if diag.enabled:
+            diag.observe("request_wait",time.monotonic()-req["queued"])
+            diag.report()
         if "error" in req:
             raise OSError("Scheduled CD read failed") from req["error"]
         return req["data"]
@@ -74,6 +83,8 @@ class ScheduledReader:
                 self.active=True
                 self.current=req
             try:
+                if diag.enabled:
+                    diag.observe("queue_wait",time.monotonic()-req["queued"])
                 if self.metrics:
                     self.metrics.add("scheduler queue wait",time.monotonic()-req["queued"])
                 pos,count=req["pos"],req["count"]
@@ -103,7 +114,10 @@ class ScheduledReader:
                             k=1
                             while k<8 and cursor+k<end and cursor+k not in self.cache:
                                 k+=1
+                        begun=time.monotonic() if diag.enabled else None
                         raw=self.reader.sectors(cursor,k)
+                        if begun is not None:
+                            diag.observe("backend_read",time.monotonic()-begun,k)
                         if len(raw)!=k*SECTOR:
                             raise OSError("Short backend read")
                         with self.cv:
