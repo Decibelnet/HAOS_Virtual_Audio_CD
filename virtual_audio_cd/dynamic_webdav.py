@@ -80,7 +80,7 @@ class VirtualImage:
             raise ValueError("Negative range")
         return self.data[offset:offset+count]
 
-def run(device,Drive,VirtualWav,capacity,tag_test=False,auto_metadata=False,auto_artwork=False,protocol="webdav",sonic_username="",sonic_password="",configured_device=None,mqtt_companion=False,non_audio_error=(),fallback_artwork=False,reading_mode="fast"):
+def run(device,Drive,VirtualWav,capacity,tag_test=False,auto_metadata=False,auto_artwork=False,protocol="webdav",sonic_username="",sonic_password="",configured_device=None,mqtt_companion=False,non_audio_error=(),fallback_artwork=False,reading_mode="fast",preferred_country="none",prefer_standalone=True):
     from companion import Companion,metadata_status
     companion=Companion(mqtt_companion)
     catalogue=Catalogue()
@@ -107,9 +107,15 @@ def run(device,Drive,VirtualWav,capacity,tag_test=False,auto_metadata=False,auto
     def lookup(sid,disc_id,physical,cancel,deadline,background=False):
         from metadata_cache import resolve,load
         try:
-            meta,reason=resolve(disc_id,physical,cancel,deadline-5 if auto_artwork else deadline,need_release=auto_artwork,attempts=1 if background else 3)
+            meta,reason=resolve(
+                disc_id,physical,cancel,
+                deadline-5 if auto_artwork else deadline,
+                need_release=auto_artwork,
+                attempts=1 if background else 3,
+                preferred_country=preferred_country,
+                prefer_standalone=prefer_standalone)
         except Exception as exc:
-            meta,reason=load(disc_id,physical),f"{type(exc).__name__}: {exc}"
+            meta,reason=load(disc_id,physical,preferred_country,prefer_standalone),f"{type(exc).__name__}: {exc}"
         if cancel.is_set() or time.monotonic()>=deadline:
             return
         results.put((sid,meta,reason,None,False if auto_artwork and meta else True))
