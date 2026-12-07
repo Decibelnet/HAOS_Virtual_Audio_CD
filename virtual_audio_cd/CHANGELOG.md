@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.3.0-dev.3 — interruptible verified read-ahead
+
+- Balanced and Secure yield speculative forward filling to pending distant or cached FIFO requests after all demanded bytes are delivered.
+- Preserve contiguous fill for nearby requests within the current window to avoid unnecessary seeks.
+- Bound the final demanded read to its exact sector range; retain cached sectors and existing correction profiles.
+- Record read_ahead_yield events and remaining window sectors in diagnostics. Fast scheduling unchanged.
+- Physical validation pending.
+
 ## 1.3.0-dev.2 — verified reader preparation
 
 - Prepare the first verified audio window before catalogue publication in Balanced and Secure modes using the existing guarded scheduler and RAM cache.
