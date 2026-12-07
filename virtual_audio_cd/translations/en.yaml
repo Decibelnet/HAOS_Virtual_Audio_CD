@@ -29,3 +29,9 @@ configuration:
   fallback_artwork:
     name: Fallback album artwork
     description: Display the bundled Virtual Audio CD cover when disc metadata is unavailable.
+  preferred_country:
+    name: Preferred release country
+    description: "none = no preference; GB = United Kingdom, XE = Europe, US = United States, DE = Germany, FR = France, JP = Japan, CA = Canada, AU = Australia, XW = Worldwide. UK preference falls back to Europe, then Worldwide."
+  prefer_standalone:
+    name: Prefer standalone albums over collections
+    description: Prefer a single-disc album over a multi-disc collection when verified recording identities agree. Disable if you prefer box set releases.
