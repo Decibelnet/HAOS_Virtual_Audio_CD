@@ -23,6 +23,8 @@ options:
   reading_mode: fast
   cache_size_mib: 32
   auto_metadata: false
+  preferred_country: none
+  prefer_standalone: true
   auto_artwork: false
   fallback_artwork: true
 schema:
@@ -34,5 +36,7 @@ schema:
   reading_mode: list(fast|balanced|secure)
   cache_size_mib: int(1,128)
   auto_metadata: bool
+  preferred_country: list(none|GB|XE|US|DE|FR|JP|CA|AU|XW)
+  prefer_standalone: bool
   auto_artwork: bool
   fallback_artwork: bool
