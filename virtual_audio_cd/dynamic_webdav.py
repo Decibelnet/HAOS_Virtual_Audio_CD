@@ -82,6 +82,33 @@ class VirtualImage:
             raise ValueError("Negative range")
         return self.data[offset:offset+count]
 
+def prepare_verified_session(session, reading_mode, stopping):
+    """Warm the first scheduler window before publishing verified audio.
+
+    The scheduler remains the only owner of physical audio reads. The first
+    verified read retains its normal accurate seek; no preroll bytes are
+    assumed to have a particular sector address.
+    """
+    if reading_mode == "fast":
+        return
+    if stopping.is_set() or not session.valid.is_set():
+        raise OSError("Disc preparation cancelled")
+    _, start, end = session.drive.tracks[0]
+    count = min(session.reader.batch, end-start)
+    begun = time.monotonic()
+    print(f"Preparing verified audio: session={session.id}; sectors={count}", flush=True)
+    session.sectors(start, count)
+    with session.drive.lock:
+        session.drive.check()
+        if stopping.is_set() or not session.valid.is_set():
+            raise OSError("Disc preparation cancelled")
+    elapsed = time.monotonic()-begun
+    import read_diagnostics as diag
+    diag.observe("verified_prepare", elapsed, count)
+    diag.report(force=True)
+    print(f"Verified audio prepared: session={session.id}; sectors={count}; elapsed={elapsed:.3f}s", flush=True)
+
+
 def run(device,Drive,VirtualWav,capacity,tag_test=False,auto_metadata=False,auto_artwork=False,protocol="webdav",sonic_username="",sonic_password="",configured_device=None,mqtt_companion=False,non_audio_error=(),fallback_artwork=False,reading_mode="fast",preferred_country="none",prefer_standalone=True):
     from companion import Companion,metadata_status
     companion=Companion(mqtt_companion)
@@ -162,6 +189,7 @@ def run(device,Drive,VirtualWav,capacity,tag_test=False,auto_metadata=False,auto
                          metadata_source="musicbrainz" if meta else "generic")
         print(f"Published session {s.id}: {len(s.drive.tracks)} tracks; metadata={'MusicBrainz' if meta else 'generic'}",flush=True)
     def publish(s,meta=None,artwork=None):
+        prepare_verified_session(s, reading_mode, stopping)
         # Metadata is optional: bad tags or cover art must not disable audio.
         from metadata_cache import validate_metadata
         if meta is not None:
