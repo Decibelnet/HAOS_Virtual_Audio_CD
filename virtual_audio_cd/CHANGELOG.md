@@ -1,10 +1,10 @@
 # Changelog
 
-## 1.2.1-dev.1 — startup reliability
+## 1.2.1 — startup reliability
 
 - Initialize Python typing and metadata recovery before starting the MQTT companion worker to address a suspected intermittent import race on startup.
 - Add fresh-process startup-order regression coverage for 32 and 64 MiB cache settings.
-- No changes to audio reading, caching or metadata selection. Repeated physical restart validation pending.
+- No changes to audio reading, caching or metadata selection. Automated regression workflow #144 passed. On 7 December 2026, repeated physical restarts with MQTT enabled, 32 and 64 MiB cache settings and configuration changes all passed; metadata and playback performance were confirmed unchanged. The suspected import race was not independently reproduced.
 
 ## 1.2.0 — metadata selection improvements
 
