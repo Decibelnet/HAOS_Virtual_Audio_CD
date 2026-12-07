@@ -42,7 +42,10 @@ def report(force=False):
         stats, active, peak = dict(_stats), _active, _peak
     parts = []
     for key, (n, total, maximum, units) in sorted(stats.items()):
-        parts.append(f"{key}: n={n} total={total:.3f}s max={maximum:.3f}s units={units}")
+        if key == "queue_depth":
+            parts.append(f"{key}: samples={n} max_pending={int(maximum)}")
+        else:
+            parts.append(f"{key}: n={n} total={total:.3f}s max={maximum:.3f}s units={units}")
     hits = stats.get("cache_hit", (0, 0, 0, 0))[3]
     misses = stats.get("cache_miss", (0, 0, 0, 0))[3]
     ratio = 100*hits/(hits+misses) if hits+misses else 0
