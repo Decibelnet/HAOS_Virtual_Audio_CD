@@ -1,5 +1,5 @@
 name: Virtual Audio CD
-version: "1.2.1-dev.1"
+version: "1.2.1"
 slug: virtual_audio_cd
 description: Play physical audio CDs through Music Assistant without ripping
 url: https://github.com/Decibelnet/HAOS_Virtual_Audio_CD
