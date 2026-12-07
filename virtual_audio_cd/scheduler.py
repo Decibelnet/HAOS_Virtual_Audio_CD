@@ -8,12 +8,13 @@ SECTOR=2352
 MAX_PENDING=32
 
 class ScheduledReader:
-    def __init__(self,reader,tracks,capacity_bytes,metrics=None,batch=128,early=False,max_pending=MAX_PENDING):
+    def __init__(self,reader,tracks,capacity_bytes,metrics=None,batch=128,early=False,max_pending=MAX_PENDING,interrupt_read_ahead=False):
         self.reader=reader
         self.tracks=tracks
         self.capacity=capacity_bytes//SECTOR
         self.batch=min(batch,self.capacity//2)
         self.early=early
+        self.interrupt_read_ahead=interrupt_read_ahead
         self.active=False
         self.current=None
         if max_pending<1:
@@ -107,12 +108,28 @@ class ScheduledReader:
                                     raise OSError("Missing scheduled data")
                                 req["data"]=data
                                 req["done"].set()
+                            # Only yield after copying every demanded byte.
+                            # A nearby pending request can benefit from continued
+                            # sequential fill; yield if the next FIFO request is
+                            # already cached or starts outside this forward window.
+                            if self.interrupt_read_ahead and self.early and req["done"].is_set() and self.pending:
+                                next_req=self.pending[0]
+                                next_pos=next_req["pos"]
+                                next_end=next_pos+next_req["count"]
+                                already_cached=all(i in self.cache for i in range(next_pos,next_end))
+                                if already_cached or not (cursor<=next_pos and next_end<=end):
+                                    if diag.enabled:
+                                        diag.observe("read_ahead_yield",units=end-cursor)
+                                    break
                             if cursor in self.cache:
                                 self.cache.move_to_end(cursor)
                                 cursor+=1
                                 continue
+                            # In verified mode do not include speculative
+                            # sectors in the final demanded physical read.
+                            limit=pos+count if self.interrupt_read_ahead and self.early and cursor<pos+count else end
                             k=1
-                            while k<8 and cursor+k<end and cursor+k not in self.cache:
+                            while k<8 and cursor+k<limit and cursor+k not in self.cache:
                                 k+=1
                         begun=time.monotonic() if diag.enabled else None
                         raw=self.reader.sectors(cursor,k)
