@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.2.1-dev.1 — startup reliability
+
+- Initialize Python typing and metadata recovery before starting the MQTT companion worker to address a suspected intermittent import race on startup.
+- Add fresh-process startup-order regression coverage for 32 and 64 MiB cache settings.
+- No changes to audio reading, caching or metadata selection. Repeated physical restart validation pending.
+
 ## 1.2.0 — metadata selection improvements
 
 - Added preferred MusicBrainz release country selection.
