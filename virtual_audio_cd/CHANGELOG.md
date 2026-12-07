@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.2.0-dev.1 — metadata selection improvements
+
+- Added preferred MusicBrainz release country selection.
+- Added optional standalone album preference, enabled by default.
+- Added UK, Europe and Worldwide regional fallback logic.
+- Preserved verified recording identity safeguards.
+- Added preference-aware persistent metadata caching.
+- Integrated preferences into initial and background metadata lookups.
+- Added 18 offline regression tests.
+- No changes to the audio reading engine.
+- Physical CD validation pending.
+
 ## 1.1.0 — metadata recovery and selectable reading correction
 
 - Background MusicBrainz metadata recovery, with Retry-After handling.
