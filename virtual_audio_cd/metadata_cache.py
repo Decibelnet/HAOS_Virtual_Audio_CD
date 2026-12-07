@@ -75,7 +75,7 @@ def load(disc_id,physical,preferred_country="none",
         return None
 
 def save(disc_id,physical,meta,preferred_country="none",
-         prefer_standalone=False)
+         prefer_standalone=False):
     temporary=None
     try:
         validate_metadata(meta,physical)
