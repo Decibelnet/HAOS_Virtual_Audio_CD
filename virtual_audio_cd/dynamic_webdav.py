@@ -3,11 +3,13 @@ import os
 import fcntl
 import signal
 import time
+import typing  # Complete stdlib typing initialization before worker threads.
 from queue import Queue, Empty
 from threading import Event, Thread, Lock
 from disc_state import CDROM_DRIVE_STATUS, CDROM_MEDIA_CHANGED, CDSL_CURRENT, STATES
 from disc_session import Session
 from webdav import make_server
+from metadata_recovery import Recovery
 
 class Catalogue:
     def __init__(self):
@@ -103,7 +105,6 @@ def run(device,Drive,VirtualWav,capacity,tag_test=False,auto_metadata=False,auto
     pending_meta=None
     recovery=None
     background=False
-    from metadata_recovery import Recovery
     def lookup(sid,disc_id,physical,cancel,deadline,background=False):
         from metadata_cache import resolve,load
         try:
