@@ -6,6 +6,7 @@ from email.utils import formatdate
 import re
 import time
 import hashlib
+import read_diagnostics as diag
 from threading import BoundedSemaphore
 
 MAX_CONNECTIONS=32
@@ -186,17 +187,24 @@ def make_server(files, port=8765, host="0.0.0.0", metrics=None, handler_factory=
             begun=time.monotonic()
             first=None
             print(f"{self.protocol_label} GET {label} status={status}: range={requested}-{end}, size={size}",flush=True)
+            traced=diag.enabled and getattr(item,"content_type","audio/wav")=="audio/wav"
+            if traced:
+                diag.stream_started()
             try:
                 while start<=end:
                     count=min(65536,end-start+1)
-                    t=time.monotonic() if metrics else 0
+                    t=time.monotonic() if metrics or traced else 0
                     data=item.read_at(start,count)
+                    if traced:
+                        diag.observe("http_read",time.monotonic()-t,count)
                     if metrics:
                         metrics.add("HTTP data read",time.monotonic()-t)
                     if len(data)!=count:
                         raise OSError("Short virtual WAV read")
                     if first is None:
                         first=time.monotonic()-begun
+                        if traced:
+                            diag.observe("http_first_data",first)
                         print(f"{self.protocol_label} first data {label}: {first:.3f}s",flush=True)
                     t=time.monotonic() if metrics else 0
                     self.wfile.write(data)
@@ -210,6 +218,9 @@ def make_server(files, port=8765, host="0.0.0.0", metrics=None, handler_factory=
                 print(f"{self.protocol_label} stream error {label}: sent={sent}, {exc}",flush=True)
             else:
                 print(f"{self.protocol_label} transfer complete {label}: sent={sent}, elapsed={time.monotonic()-begun:.3f}s",flush=True)
+            finally:
+                if traced:
+                    diag.stream_ended()
     class Server(ThreadingHTTPServer):
         daemon_threads=False
         block_on_close=True
