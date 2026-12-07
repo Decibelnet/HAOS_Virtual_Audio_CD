@@ -1,17 +1,19 @@
 """Validate configuration before opening hardware or starting network services."""
 DEFAULTS=dict(presentation_protocol="opensubsonic",reading_mode="fast",scheduler="adaptive",
               cache_size_mib=32,dynamic_webdav=True,sonic_username="cd",sonic_password="",
-              auto_metadata=False,auto_artwork=False,mqtt_companion=False,fallback_artwork=True)
+              auto_metadata=False,auto_artwork=False,mqtt_companion=False,fallback_artwork=True,
+              preferred_country="none",prefer_standalone=True)
 DIAGNOSTICS=("metadata_test","session_test","disc_state_test","concurrent_test","integrity_test","wav_tag_test")
 
 def validate_development_options(raw):
     if not isinstance(raw,dict):
         raise ValueError("Configuration must be a mapping")
     opts={**DEFAULTS,**dict.fromkeys(DIAGNOSTICS,False),**raw}
-    for key in ("dynamic_webdav","auto_metadata","auto_artwork","mqtt_companion","fallback_artwork",*DIAGNOSTICS):
+    for key in ("dynamic_webdav","auto_metadata","auto_artwork","mqtt_companion","fallback_artwork","prefer_standalone",*DIAGNOSTICS):
         if type(opts[key]) is not bool:
             raise ValueError(key+" must be true or false")
     for key,allowed in (("presentation_protocol",("webdav","opensubsonic")),
+                        ("preferred_country",("none","GB","XE","US","DE","FR","JP","CA","AU","XW")),
                         ("reading_mode",("fast","balanced","secure")),("scheduler",("legacy","batched","adaptive"))):
         if opts[key] not in allowed:
             raise ValueError("Invalid "+key)
@@ -47,7 +49,8 @@ def validate_development_options(raw):
 # settings, even if Supervisor preserves them in an upgraded options.json.
 PUBLIC_OPTIONS=frozenset(("optical_device","presentation_protocol","sonic_username",
                           "sonic_password","reading_mode","cache_size_mib",
-                          "auto_metadata","auto_artwork","fallback_artwork","mqtt_companion"))
+                          "auto_metadata","auto_artwork","fallback_artwork","mqtt_companion",
+                          "preferred_country","prefer_standalone"))
 RETIRED_OPTIONS=frozenset((*DIAGNOSTICS,"dynamic_webdav","scheduler"))
 
 def validate_options(raw):
