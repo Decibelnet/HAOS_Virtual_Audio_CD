@@ -17,10 +17,22 @@ MAX_ENTRIES=256
 last_request=0.0
 not_before=0.0
 
-def cache_path(disc_id):
-    if not re.fullmatch(r"[A-Za-z0-9._-]{28}",disc_id):
+def cache_path(disc_id, preferred_country="none",
+               prefer_standalone=False):
+    if not re.fullmatch(r"[A-Za-z0-9._-]{28}", disc_id):
         raise ValueError("Invalid disc ID")
-    return ROOT/(disc_id+".json")
+
+    if not re.fullmatch(r"none|[A-Z]{2}", preferred_country):
+        raise ValueError("Invalid country preference")
+
+    if type(prefer_standalone) is not bool:
+        raise ValueError("Invalid standalone preference")
+
+    suffix = ""
+    if preferred_country != "none" or prefer_standalone:
+        suffix = f"-p1-{preferred_country}-{int(prefer_standalone)}"
+
+    return ROOT / (disc_id + suffix + ".json")
 
 def validate_metadata(meta,physical):
     """Validate both fresh and cached tags before they reach playback."""
@@ -41,9 +53,10 @@ def validate_metadata(meta,physical):
             raise ValueError("Invalid release ID")
     return meta
 
-def load(disc_id,physical):
+def load(disc_id,physical,preferred_country="none",
+         prefer_standalone=False):
     try:
-        path=cache_path(disc_id)
+        path=cache_path(disc_id,preferred_country,prefer_standalone)
         with path.open("rb") as f:
             raw=f.read(MAX_BYTES+1)
         if len(raw)>MAX_BYTES:
@@ -61,11 +74,12 @@ def load(disc_id,physical):
         print(f"Metadata cache ignored: {exc}",flush=True)
         return None
 
-def save(disc_id,physical,meta):
+def save(disc_id,physical,meta,preferred_country="none",
+         prefer_standalone=False)
     temporary=None
     try:
         validate_metadata(meta,physical)
-        path=cache_path(disc_id)
+        path=cache_path(disc_id,preferred_country,prefer_standalone)
         ROOT.mkdir(parents=True,exist_ok=True)
         raw=json.dumps({"version":1,"disc_id":disc_id,"toc":physical,"tracks":meta},ensure_ascii=False).encode("utf-8")
         if len(raw)>MAX_BYTES:
@@ -103,9 +117,10 @@ def retry_after(exc):
         except (ValueError,TypeError,OverflowError):
             return 0
 
-def resolve(disc_id,physical,cancel,deadline,need_release=False,attempts=3):
+def resolve(disc_id,physical,cancel,deadline,need_release=False,
+            attempts=3,preferred_country="none",prefer_standalone=False):
     global last_request,not_before
-    meta=load(disc_id,physical)
+    meta=load(disc_id,physical,preferred_country,prefer_standalone)
     if meta is not None and (not need_release or all(m.get("release_id") for m in meta.values())):
         return meta,"cache hit"
     fallback=meta
@@ -123,12 +138,18 @@ def resolve(disc_id,physical,cancel,deadline,need_release=False,attempts=3):
         last_request=time.monotonic()
         print(f"MusicBrainz attempt {attempt}/{attempts}",flush=True)
         try:
-            meta,reason=lookup_exact(disc_id,physical,timeout=min(5,remaining),cancel=cancel,deadline=deadline)
+            meta,reason=lookup_exact(
+                disc_id,physical,
+                timeout=min(5,remaining),
+                cancel=cancel,
+                deadline=deadline,
+                preferred_country=preferred_country,
+                prefer_standalone=prefer_standalone)
             if cancel.is_set() or time.monotonic()>=deadline:
                 return fallback,"legacy cache fallback" if fallback else "lookup deadline or cancelled"
             if meta is not None:
                 validate_metadata(meta,physical)
-                save(disc_id,physical,meta)
+                save(disc_id,physical,meta,preferred_country,prefer_standalone)
             return (fallback,"legacy cache fallback") if meta is None and fallback else (meta,reason)
         except (ValueError,TypeError,KeyError,AttributeError) as exc:
             print(f"Invalid MusicBrainz metadata: {type(exc).__name__}",flush=True)
