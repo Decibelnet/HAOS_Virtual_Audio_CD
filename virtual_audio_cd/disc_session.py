@@ -10,12 +10,12 @@ from disc_state import CDROM_DRIVE_STATUS, CDROM_MEDIA_CHANGED, CDSL_CURRENT, ST
 from scheduler import ScheduledReader, SECTOR
 
 class Session:
-    def __init__(self,drive,capacity):
+    def __init__(self,drive,capacity,interrupt_read_ahead=False):
         self.drive=drive
         self.id=uuid.uuid4().hex[:12]
         self.valid=Event()
         self.valid.set()
-        self.reader=ScheduledReader(drive,drive.tracks,capacity,early=True)
+        self.reader=ScheduledReader(drive,drive.tracks,capacity,early=True,interrupt_read_ahead=interrupt_read_ahead)
         self.close_lock=Lock()
         self.closed=False
     def sectors(self,pos,count):
