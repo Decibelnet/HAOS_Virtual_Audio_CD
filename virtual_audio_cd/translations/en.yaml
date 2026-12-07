@@ -35,3 +35,6 @@ configuration:
   prefer_standalone:
     name: Prefer standalone albums over collections
     description: Prefer a single-disc album over a multi-disc collection when verified recording identities agree. Disable if you prefer box set releases.
+  read_diagnostics:
+    name: Audio read diagnostics
+    description: Enable cumulative playback timing and cache diagnostics in the app log. Leave disabled for normal listening.
