@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.2.0-dev.1 — metadata selection improvements
+## 1.2.0 — metadata selection improvements
 
 - Added preferred MusicBrainz release country selection.
 - Added optional standalone album preference, enabled by default.
@@ -10,7 +10,8 @@
 - Integrated preferences into initial and background metadata lookups.
 - Added 18 offline regression tests.
 - No changes to the audio reading engine.
-- Physical CD validation pending.
+- Physical validation on 7 December 2026: Leonard Cohen's The Future selected the European release with GB and standalone preference enabled; disabling standalone preference selected The Collection (disc 4). Restoring the preference recovered the cached album and artwork. Tracy Chapman identification and playback controls passed regression testing on the tested system.
+- Offline regression workflow passed for the development build; other discs and hardware combinations remain subject to normal validation.
 
 ## 1.1.0 — metadata recovery and selectable reading correction
 
