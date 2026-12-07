@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.3.0-dev.2 — verified reader preparation
+
+- Prepare the first verified audio window before catalogue publication in Balanced and Secure modes using the existing guarded scheduler and RAM cache.
+- Retain accurate initial seek; no unverified preroll data or sector-address assumptions.
+- Log preparation duration and sector count; existing diagnostics retained.
+- Fast mode and error-correction profiles unchanged. Catalogue availability may be delayed by preparation; physical validation pending.
+
 ## 1.3.0-dev.1 — playback diagnostics
 
 - Opt-in Audio read diagnostics setting, disabled by default.
