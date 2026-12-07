@@ -97,7 +97,7 @@ def read_bounded(response,limit,cancel=None,deadline=None):
         if len(data)>limit:
             raise ValueError("Response exceeds size limit")
 
-def lookup_exact(disc_id,physical,timeout=8,cancel=None,deadline=None):
+def lookup_exact(disc_id,physical,timeout=8,cancel=None,deadline=None,preferred_country="none",prefer_standalone=False):
     """Select equivalent exact media with verified positions and durations."""
     query=urllib.parse.urlencode({"fmt":"json","inc":"recordings+artist-credits","cdstubs":"no"})
     url=f"https://musicbrainz.org/ws/2/discid/{urllib.parse.quote(disc_id,safe='')}?{query}"
@@ -111,7 +111,7 @@ def lookup_exact(disc_id,physical,timeout=8,cancel=None,deadline=None):
         raise
     if len(raw)>8*1024*1024:
         raise ValueError("MusicBrainz response exceeds limit")
-    return select_exact(json.loads(raw),disc_id,physical)
+    return select_exact(json.loads(raw),disc_id,physical,preferred_country,prefer_standalone)
 
 def normalized(value):
     return " ".join(unicodedata.normalize("NFC",value).casefold().split())
@@ -136,7 +136,7 @@ def candidate_metadata(release,medium,physical):
                    "track":f"{n}/{len(physical)}","disc":str(medium.get("position") or 1),"release_id":release.get("id") or ""}
     return result,"verified"
 
-def select_exact(response,disc_id,physical):
+def select_exact(response,disc_id,physical,preferred_country="none",prefer_standalone=False):
     """Never choose between conflicting verified audio identities."""
     matches=[]
     for release in response.get("releases",[]):
@@ -193,6 +193,35 @@ def select_exact(response,disc_id,physical):
     print(f"MusicBrainz equivalence: text_agrees={text_agrees}; recording_MBIDs_agree={recordings_agree}",flush=True)
     if not text_agrees and not recordings_agree:
         return None,f"ambiguous exact matches: {len(verified)} verified media disagree on audio metadata"
+    selection_reason=[]
+    def album_identity(candidate):
+        return tuple(normalized(candidate[2][physical[0][0]][field])
+                     for field in ("album","album_artist"))
+    def standalone(candidate):
+        release,medium,_,_=candidate
+        # A complete single-medium release is evidence of standalone packaging,
+        # not proof of the original pressing or of release-group type.
+        media=release.get("media",[])
+        return len(media)==1 and medium.get("position")==1 and release.get("media-count",1)==1
+    def country_rank(candidate):
+        country=candidate[0].get("country")
+        order=[preferred_country]
+        if preferred_country=="GB":
+            order.append("XE")
+        if "XW" not in order:
+            order.append("XW")
+        return order.index(country) if country in order else len(order)
+    if recordings_agree and prefer_standalone and len({album_identity(c) for c in verified})>1:
+        single=[c for c in verified if standalone(c)]
+        if single and len({album_identity(c) for c in single})==1:
+            verified=single
+            selection_reason.append("standalone album preference")
+    if preferred_country!="none" and (text_agrees or recordings_agree):
+        best=min(map(country_rank,verified))
+        preferred=[c for c in verified if country_rank(c)==best]
+        if len(preferred)<len(verified):
+            verified=preferred
+            selection_reason.append("preferred country or regional fallback")
     if not text_agrees:
         # The audio can be equivalent across unrelated compilation releases.
         # Keep album identity conservative rather than assign a different album.
@@ -210,7 +239,9 @@ def select_exact(response,disc_id,physical):
                 release.get("date") or "",release.get("id") or "",
                 int(medium.get("position") or 1))
     release,medium,meta,front=min(verified,key=rank)
+    if selection_reason:
+        print("MusicBrainz selection preference: "+ "; ".join(selection_reason),flush=True)
     print(f"MusicBrainz selected representative release: {release.get('id')}; "
           f"country={release.get('country')}; front={front}; "
           f"equivalent media={len(verified)}; physical edition not uniquely identified",flush=True)
-    return meta,f"{len(verified)} equivalent verified exact matches" + (" (recording MBIDs)" if recordings_agree else " (text metadata)")
+    return meta,f"{len(verified)} equivalent verified exact matches" + (" (recording MBIDs)" if recordings_agree else " (text metadata)") + ("; "+"; ".join(selection_reason) if selection_reason else "")
