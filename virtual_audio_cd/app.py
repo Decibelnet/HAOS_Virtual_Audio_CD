@@ -12,6 +12,7 @@ import builtins
 import sys
 from datetime import datetime, timezone
 from threading import RLock
+import read_diagnostics as diag
 
 _log_lock = RLock()
 _original_print = builtins.print
@@ -146,7 +147,9 @@ class Balanced:
         print(f"GStreamer optical {kind} error: sector={sector}",flush=True)
     def sectors(self,pos,count):
         g=self.Gst
-        if self.next_pos != pos:
+        reposition = self.next_pos != pos
+        seek_started = time.monotonic() if diag.enabled and reposition else None
+        if reposition:
             target=((pos-self.origin)*g.SECOND+74)//75
             if not self.pipeline.seek_simple(g.Format.TIME,g.SeekFlags.FLUSH|g.SeekFlags.ACCURATE,target):
                 raise OSError("GStreamer seek failed")
@@ -167,6 +170,9 @@ class Balanced:
                         raise OSError(f"GStreamer read failed: {error.message}")
                     raise OSError("GStreamer stream ended")
                 continue
+            if seek_started is not None:
+                diag.observe("gst_seek_to_sample",time.monotonic()-seek_started)
+                seek_started=None
             buf=sample.get_buffer()
             data.extend(buf.extract_dup(0,buf.get_size()))
         if len(data)!=count*SECTOR:
@@ -197,7 +203,10 @@ class VerifiedDrive:
     def sectors(self,pos,count):
         # Lazy preroll after TOC identification, on the scheduler's only reader.
         if self.reader is None:
+            begun=time.monotonic() if diag.enabled else None
             self.reader=Balanced(self.device,self.tracks[0][1],self.profile)
+            if begun is not None:
+                diag.observe("gst_init",time.monotonic()-begun)
         return self.reader.sectors(pos,count)
     def close(self):
         if self.reader is not None:
@@ -447,7 +456,7 @@ def main():
     mode=options.get("reading_mode","fast")
     scheduler=options.get("scheduler","legacy")
     from drive_discovery import select
-    print(f"Virtual Audio CD 1.2.1 — mode={mode}")
+    print(f"Virtual Audio CD 1.3.0-dev.1 — mode={mode}")
     configured=options.get("optical_device")
     device=select(configured)
     dynamic=options.get("dynamic_webdav",False) or options.get("presentation_protocol")=="opensubsonic"
@@ -491,6 +500,7 @@ def main():
             raise ValueError("Dynamic playback requires adaptive scheduler")
         drive_factory=Drive if mode=="fast" else lambda device:VerifiedDrive(device,mode)
         from dynamic_webdav import run
+        diag.configure(options["read_diagnostics"])
         capacity=int(options.get("cache_size_mib",32))
         if not 1<=capacity<=128:
             raise ValueError("Cache size must be 1–128 MiB")
