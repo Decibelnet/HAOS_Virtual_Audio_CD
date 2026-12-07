@@ -376,7 +376,8 @@ def run(device,Drive,VirtualWav,capacity,tag_test=False,auto_metadata=False,auto
                         drive=Drive(device)
                         guarded=GuardedDrive(drive,fd,lock)
                         guarded.check()
-                        session=Session(guarded,capacity,interrupt_read_ahead=reading_mode in ("balanced","secure"))
+                        session=(Session(guarded,capacity,interrupt_read_ahead=True)
+                                 if reading_mode in ("balanced","secure") else Session(guarded,capacity))
                         drive=None  # ownership transferred to Session
                         companion.update(audio_cd_present="ON",track_count=len(guarded.tracks),
                                          disc_duration=round(sum(e-s for _,s,e in guarded.tracks)/75,2),
