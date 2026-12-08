@@ -377,6 +377,7 @@ def run(device,Drive,VirtualWav,capacity,tag_test=False,auto_metadata=False,auto
                         guarded=GuardedDrive(drive,fd,lock)
                         guarded.check()
                         session=Session(guarded,capacity)
+                        session.cancel_disconnected_streams=reading_mode in ("balanced","secure")
                         drive=None  # ownership transferred to Session
                         companion.update(audio_cd_present="ON",track_count=len(guarded.tracks),
                                          disc_duration=round(sum(e-s for _,s,e in guarded.tracks)/75,2),
