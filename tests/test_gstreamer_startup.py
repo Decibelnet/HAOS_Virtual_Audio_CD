@@ -21,6 +21,8 @@ class Pipeline:
         return self
     def set_property(self,key,value):
         self.properties[key]=value
+    def get_property(self,key):
+        return self.properties[key]
     def connect(self,*args):
         pass
     def set_state(self,state):
@@ -43,7 +45,7 @@ class Pipeline:
         return types.SimpleNamespace(get_buffer=lambda:types.SimpleNamespace(get_size=lambda:len(data),extract_dup=lambda a,b:data))
 
 class StartupTests(unittest.TestCase):
-    def build(self,origin,profile=6,fail_start=False):
+    def build(self,origin,profile=6,fail_start=False,cache=-1):
         pipe=Pipeline(origin)
         pipe.fail_start=fail_start
         launches=[]
@@ -56,7 +58,7 @@ class StartupTests(unittest.TestCase):
         repository=types.ModuleType("gi.repository")
         repository.Gst=gst
         with patch.dict(sys.modules,{"gi":gi,"gi.repository":repository}):
-            reader=Balanced("/dev/sr0",origin,profile)
+            reader=Balanced("/dev/sr0",origin,profile,cache)
         self.assertIn(f"paranoia-mode={profile}",launches[0])
         return reader,pipe
 
@@ -77,6 +79,21 @@ class StartupTests(unittest.TestCase):
                     finally:
                         reader.close()
                     self.assertEqual(p.states[-1],"NULL")
+
+    def test_cache_model_preserves_default_and_profiles(self):
+        for profile in (6,255):
+            for cache in (-1,300,600,900,1200):
+                with self.subTest(profile=profile,cache=cache):
+                    reader,p=self.build(32,profile,cache=cache)
+                    try:
+                        if cache==-1:
+                            self.assertNotIn("cache-size",p.properties)
+                        else:
+                            self.assertEqual(p.properties["cache-size"],cache)
+                        self.assertEqual(reader.sectors(32,1),bytes([32])*SECTOR)
+                        self.assertEqual(p.seeks,[])
+                    finally:
+                        reader.close()
 
     def test_initial_non_origin_is_accurately_seeked(self):
         reader,p=self.build(32)
