@@ -16,6 +16,19 @@ class ProductionTests(unittest.TestCase):
         self.assertFalse(opts["auto_artwork"])
         self.assertFalse(opts["mqtt_companion"])
 
+    def test_paranoia_cache_model(self):
+        self.assertEqual(validate_options({"sonic_password":"test"})["paranoia_cache_sectors"],-1)
+        for mode in ("fast","balanced","secure"):
+            for value in (-1,300,600,900,1200):
+                with self.subTest(mode=mode,value=value):
+                    opts=validate_options({"sonic_password":"test","reading_mode":mode,"paranoia_cache_sectors":value})
+                    self.assertEqual(opts["paranoia_cache_sectors"],value)
+                    self.assertEqual(opts["cache_size_mib"],32)
+        for value in (True,False,0,-2,299,301,1201,"300",300.0,None):
+            with self.subTest(value=value):
+                with self.assertRaisesRegex(ValueError,"paranoia_cache_sectors"):
+                    validate_options({"sonic_password":"test","paranoia_cache_sectors":value})
+
     def test_verified_modes(self):
         for mode in ("balanced","secure"):
             opts=validate_options({"sonic_password":"test","reading_mode":mode})
