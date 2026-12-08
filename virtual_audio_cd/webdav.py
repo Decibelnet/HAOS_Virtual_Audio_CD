@@ -6,11 +6,20 @@ from email.utils import formatdate
 import re
 import time
 import hashlib
+import select
+from scheduler import stream_disconnect_check
 import read_diagnostics as diag
 from threading import BoundedSemaphore
 
 MAX_CONNECTIONS=32
 MAX_TARGET=8192
+
+def disconnected_socket(connection):
+    """Only definitive socket hangup/error; a TCP write-half-close is legal."""
+    poll=select.poll()
+    mask=select.POLLERR|select.POLLHUP|select.POLLNVAL
+    poll.register(connection,mask)
+    return any(events & mask for _,events in poll.poll(0))
 
 DAV="{DAV:}"
 ET.register_namespace("D","DAV:")
@@ -194,7 +203,11 @@ def make_server(files, port=8765, host="0.0.0.0", metrics=None, handler_factory=
                 while start<=end:
                     count=min(65536,end-start+1)
                     t=time.monotonic() if metrics or traced else 0
-                    data=item.read_at(start,count)
+                    if getattr(getattr(item,"session",None),"cancel_disconnected_streams",False):
+                        with stream_disconnect_check(lambda:disconnected_socket(self.connection)):
+                            data=item.read_at(start,count)
+                    else:
+                        data=item.read_at(start,count)
                     if traced:
                         diag.observe("http_read",time.monotonic()-t,count)
                     if metrics:
