@@ -1,11 +1,24 @@
 """Single physical reader, FIFO cache misses, bounded contiguous read batches."""
 from collections import OrderedDict, deque
-from threading import Condition, Event, Thread
+from threading import Condition, Event, Thread, local
+from contextlib import contextmanager
 import time
 import read_diagnostics as diag
 
 SECTOR=2352
 MAX_PENDING=32
+_stream=local()
+
+@contextmanager
+def stream_disconnect_check(check):
+    """Scope the connection check to this synchronous HTTP handler thread."""
+    previous=getattr(_stream,"check",None)
+    _stream.check=check
+    try:
+        yield
+    finally:
+        _stream.check=previous
+
 
 class ScheduledReader:
     def __init__(self,reader,tracks,capacity_bytes,metrics=None,batch=128,early=False,max_pending=MAX_PENDING,interrupt_read_ahead=False):
@@ -41,6 +54,10 @@ class ScheduledReader:
         return bytes(out)
 
     def sectors(self,pos,count):
+        check=getattr(_stream,"check",None)
+        if check is not None and check():
+            diag.observe("stream_cancel_before_queue",units=count)
+            raise ConnectionResetError("Client socket disconnected")
         if count==0:
             return b""
         end=next((e for _,s,e in self.tracks if s<=pos<e),None)
@@ -66,7 +83,26 @@ class ScheduledReader:
                 diag.observe("cache_miss",units=count)
                 diag.observe("queue_depth",len(self.pending))
             self.cv.notify()
-        req["done"].wait()
+        if check is None:
+            req["done"].wait()
+        else:
+            while not req["done"].wait(.1):
+                if not check():
+                    continue
+                with self.cv:
+                    # Only remove queued work. A native read or its forward
+                    # window already owned by the worker remains untouched.
+                    if req in self.pending:
+                        self.pending.remove(req)
+                        req["error"]=ConnectionResetError("Client socket disconnected")
+                        req["done"].set()
+                        diag.observe("stream_cancel_pending",units=count)
+                        self.cv.notify_all()
+                # An active request still completes normally in the worker;
+                # its disconnected HTTP handler need not wait for it.
+                if not req["done"].is_set():
+                    diag.observe("stream_cancel_active_wait",units=count)
+                raise ConnectionResetError("Client socket disconnected")
         if diag.enabled:
             diag.observe("request_wait",time.monotonic()-req["queued"])
             diag.report()
