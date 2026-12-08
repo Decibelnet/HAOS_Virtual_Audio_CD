@@ -121,7 +121,7 @@ class Drive:
             self.handle = None
 
 class Balanced:
-    def __init__(self, device, origin, paranoia_mode=2):
+    def __init__(self, device, origin, paranoia_mode=2, paranoia_cache_sectors=-1):
         import gi
         gi.require_version("Gst","1.0")
         from gi.repository import Gst
@@ -133,6 +133,10 @@ class Balanced:
         try:
             source=self.pipeline.get_by_name("source")
             source.set_property("device",device)
+            if paranoia_cache_sectors != -1:
+                source.set_property("cache-size",paranoia_cache_sectors)
+                if source.get_property("cache-size") != paranoia_cache_sectors:
+                    raise OSError("GStreamer cache-size readback mismatch")
             source.connect("transport-error",self.report_error,"transport")
             source.connect("uncorrected-error",self.report_error,"uncorrected")
             self.sink = self.pipeline.get_by_name("sink")
@@ -202,7 +206,7 @@ GSTREAMER_PROFILES={"balanced":6,"secure":255}
 
 class VerifiedDrive:
     """Own a single continuous GStreamer reader with the validated libcdio TOC."""
-    def __init__(self,device,mode):
+    def __init__(self,device,mode,paranoia_cache_sectors=-1):
         toc=Drive(device)
         try:
             self.tracks=list(toc.tracks)
@@ -215,12 +219,13 @@ class VerifiedDrive:
         self.reader=None
         self.device=device
         self.profile=GSTREAMER_PROFILES[mode]
-        print(f"GStreamer {mode}: paranoia-mode={self.profile}",flush=True)
+        self.paranoia_cache_sectors=paranoia_cache_sectors
+        print(f"GStreamer {mode}: paranoia-mode={self.profile}; paranoia_cache_sectors={self.paranoia_cache_sectors}",flush=True)
     def sectors(self,pos,count):
         # Lazy direct startup after TOC identification, on the scheduler's only reader.
         if self.reader is None:
             begun=time.monotonic() if diag.enabled else None
-            self.reader=Balanced(self.device,self.tracks[0][1],self.profile)
+            self.reader=Balanced(self.device,self.tracks[0][1],self.profile,self.paranoia_cache_sectors)
             if begun is not None:
                 diag.observe("gst_init",time.monotonic()-begun)
         return self.reader.sectors(pos,count)
@@ -472,7 +477,7 @@ def main():
     mode=options.get("reading_mode","fast")
     scheduler=options.get("scheduler","legacy")
     from drive_discovery import select
-    print(f"Virtual Audio CD 1.3.0-dev.6 — mode={mode}")
+    print(f"Virtual Audio CD 1.3.0-dev.7 — mode={mode}; paranoia_cache_sectors={options['paranoia_cache_sectors'] if mode!='fast' else 'ignored (Fast)'}")
     configured=options.get("optical_device")
     device=select(configured)
     dynamic=options.get("dynamic_webdav",False) or options.get("presentation_protocol")=="opensubsonic"
@@ -514,7 +519,7 @@ def main():
     if options.get("dynamic_webdav",False) or protocol=="opensubsonic":
         if scheduler!="adaptive":
             raise ValueError("Dynamic playback requires adaptive scheduler")
-        drive_factory=Drive if mode=="fast" else lambda device:VerifiedDrive(device,mode)
+        drive_factory=Drive if mode=="fast" else lambda device:VerifiedDrive(device,mode,options["paranoia_cache_sectors"])
         from dynamic_webdav import run
         diag.configure(options["read_diagnostics"])
         capacity=int(options.get("cache_size_mib",32))
