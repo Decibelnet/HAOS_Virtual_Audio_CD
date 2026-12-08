@@ -1,6 +1,6 @@
 """Validate configuration before opening hardware or starting network services."""
 DEFAULTS=dict(presentation_protocol="opensubsonic",reading_mode="fast",scheduler="adaptive",
-              cache_size_mib=32,dynamic_webdav=True,sonic_username="cd",sonic_password="",
+              cache_size_mib=32,paranoia_cache_sectors=-1,dynamic_webdav=True,sonic_username="cd",sonic_password="",
               auto_metadata=False,auto_artwork=False,mqtt_companion=False,fallback_artwork=True,
               preferred_country="none",prefer_standalone=True,read_diagnostics=False)
 DIAGNOSTICS=("metadata_test","session_test","disc_state_test","concurrent_test","integrity_test","wav_tag_test")
@@ -19,6 +19,8 @@ def validate_development_options(raw):
             raise ValueError("Invalid "+key)
     if type(opts["cache_size_mib"]) is not int or not 1<=opts["cache_size_mib"]<=128:
         raise ValueError("cache_size_mib must be an integer from 1 to 128")
+    if type(opts["paranoia_cache_sectors"]) is not int or opts["paranoia_cache_sectors"] not in (-1,300,600,900,1200):
+        raise ValueError("paranoia_cache_sectors must be -1, 300, 600, 900 or 1200")
     selected=[key for key in DIAGNOSTICS if opts[key]]
     if len(selected)>1:
         raise ValueError("Enable only one diagnostic test at a time")
@@ -48,7 +50,7 @@ def validate_development_options(raw):
 # The production entry point never honours retired diagnostic or scheduler
 # settings, even if Supervisor preserves them in an upgraded options.json.
 PUBLIC_OPTIONS=frozenset(("optical_device","presentation_protocol","sonic_username",
-                          "sonic_password","reading_mode","cache_size_mib",
+                          "sonic_password","reading_mode","cache_size_mib","paranoia_cache_sectors",
                           "auto_metadata","auto_artwork","fallback_artwork","mqtt_companion",
                           "preferred_country","prefer_standalone","read_diagnostics"))
 RETIRED_OPTIONS=frozenset((*DIAGNOSTICS,"dynamic_webdav","scheduler"))
