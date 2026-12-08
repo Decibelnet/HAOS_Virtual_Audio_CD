@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.3.0-dev.4 — restore verified scheduling baseline
+
+- Restore dev.2 non-interruptible forward windows for all production modes after dev.3 physical testing exposed seek amplification and playback failures.
+- Retain verified reader preparation and opt-in diagnostic instrumentation.
+- Add sustained competing-stream scheduler regression with a simulated seek penalty and exact PCM checks.
+- Retain experimental interruptible policy only for comparative offline tests; no production configuration exposes it.
+- Abandoned HTTP stream cancellation is not yet implemented; physical validation pending.
+
 ## 1.3.0-dev.3 — interruptible verified read-ahead
 
 - Balanced and Secure yield speculative forward filling to pending distant or cached FIFO requests after all demanded bytes are delivered.
