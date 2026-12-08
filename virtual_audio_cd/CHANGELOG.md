@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.3.0-dev.7 — opt-in paranoia cache model
+
+- Add independent `paranoia_cache_sectors` option for Balanced and Secure; -1 preserves automatic sizing, explicit choices 300, 600, 900 and 1200 sectors.
+- Set and verify the GStreamer cache-size property before PLAYING; log the selected model. Fast mode, RAM cache, correction flags, scheduler and cancellation unchanged.
+- Standalone GStreamer benchmarks matched 40/40 sampled PCM windows on the Tracy Chapman CD; 300 sectors reduced first-audio and sequential stalls by approximately 72%. A separate CD-R boundary benchmark yielded 24 consistent samples with no reported optical errors.
+- Drive analysis on two discs measured 32-sector random access cache and 176–178-sector read-ahead on the tested Slimtype eBAU108. Smaller models remain experimental and may compromise verification on other drives; damaged-media recovery and live playback validation pending.
+- Add offline configuration and pipeline regression tests.
+
 ## 1.3.0-dev.6 — direct GStreamer startup
 
 - Start verified GStreamer pipelines directly in PLAYING, avoiding a redundant initial seek only for the first read at the audio origin.
