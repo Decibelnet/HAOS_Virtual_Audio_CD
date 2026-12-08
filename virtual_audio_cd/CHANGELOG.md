@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.3.0-dev.6 — direct GStreamer startup
+
+- Start verified GStreamer pipelines directly in PLAYING, avoiding a redundant initial seek only for the first read at the audio origin.
+- Preserve accurate time-based seeks, both correction profiles, disc preparation, scheduler and cancellation policy.
+- Invalidate the expected position before reads/seeks; failed initial reads cannot reuse the startup shortcut.
+- Report initial sample latency separately from seek and sequential timings (`gst_startup_to_sample`).
+- Add offline startup and failure-path regression tests. Standalone benchmarks matched 20/20 sampled PCM windows across two discs and two correction profiles; production hardware validation pending.
+
 ## 1.3.0-dev.5 — conservative stream cancellation
 
 - Balanced and Secure HTTP reads detect definitive socket hangup/error while waiting for scheduler requests.
