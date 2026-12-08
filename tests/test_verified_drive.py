@@ -16,12 +16,28 @@ class VerifiedDriveTests(unittest.TestCase):
                 backend.assert_not_called()
                 backend.return_value.sectors.return_value=b"x"*2352
                 self.assertEqual(d.sectors(150,1),b"x"*2352)
-                backend.assert_called_once_with("/dev/sr0",0,profile)
+                backend.assert_called_once_with("/dev/sr0",0,profile,-1)
                 d.sectors(151,1)
                 backend.assert_called_once()
                 d.close()
                 d.close()
                 backend.return_value.close.assert_called_once()
+
+    def test_explicit_cache_model_forwarded_to_lazy_backend(self):
+        for mode,profile in (("balanced",6),("secure",255)):
+            for cache in (300,600,900,1200):
+                with self.subTest(mode=mode,cache=cache):
+                    toc=Mock(tracks=[(1,32,150)])
+                    with patch("app.Drive",return_value=toc),patch("app.Balanced") as backend:
+                        d=VerifiedDrive("/dev/sr0",mode,cache)
+                        toc.close.assert_called_once()
+                        backend.assert_not_called()
+                        try:
+                            d.sectors(32,1)
+                            backend.assert_called_once_with("/dev/sr0",32,profile,cache)
+                        finally:
+                            d.close()
+                        backend.return_value.close.assert_called_once()
 
     def test_noncontiguous_toc_rejected(self):
         toc=Mock(tracks=[(1,0,150),(3,300,450)])
