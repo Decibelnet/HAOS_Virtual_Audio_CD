@@ -129,16 +129,15 @@ class Balanced:
         self.Gst, self.origin = Gst, origin
         self.pipeline = Gst.parse_launch(f"cdparanoiasrc name=source mode=continuous paranoia-mode={paranoia_mode} ! audio/x-raw,format=S16LE,rate=44100,channels=2 ! appsink name=sink sync=false max-buffers=1 drop=false")
         self.next_pos = None
+        self.initial_read = True
         try:
             source=self.pipeline.get_by_name("source")
             source.set_property("device",device)
             source.connect("transport-error",self.report_error,"transport")
             source.connect("uncorrected-error",self.report_error,"uncorrected")
             self.sink = self.pipeline.get_by_name("sink")
-            self.pipeline.set_state(Gst.State.PAUSED)
-            _,state,_ = self.pipeline.get_state(30*Gst.SECOND)
-            if state != Gst.State.PAUSED:
-                raise OSError("GStreamer preroll failed")
+            if self.pipeline.set_state(Gst.State.PLAYING)==Gst.StateChangeReturn.FAILURE:
+                raise OSError("GStreamer startup failed")
         except BaseException:
             self.close()
             raise
@@ -147,10 +146,21 @@ class Balanced:
         print(f"GStreamer optical {kind} error: sector={sector}",flush=True)
     def sectors(self,pos,count):
         g=self.Gst
-        reposition = self.next_pos != pos
+        initial = self.initial_read
+        self.initial_read = False
+        # Continuous CDDA starts at the first audio sector. Only the first
+        # origin read may omit a seek; failed reads never reuse this shortcut.
+        direct_start = initial and pos == self.origin
+        reposition = not direct_start and self.next_pos != pos
+        self.next_pos = None
         read_started = time.monotonic() if diag.enabled else None
         seek_started = read_started if reposition else None
+        startup_started = read_started if direct_start else None
         if reposition:
+            if initial:
+                _,state,_ = self.pipeline.get_state(30*g.SECOND)
+                if state != g.State.PLAYING:
+                    raise OSError("GStreamer startup failed before initial seek")
             target=((pos-self.origin)*g.SECOND+74)//75
             if not self.pipeline.seek_simple(g.Format.TIME,g.SeekFlags.FLUSH|g.SeekFlags.ACCURATE,target):
                 raise OSError("GStreamer seek failed")
@@ -174,12 +184,15 @@ class Balanced:
             if seek_started is not None:
                 diag.observe("gst_seek_to_sample",time.monotonic()-seek_started)
                 seek_started=None
+            if startup_started is not None:
+                diag.observe("gst_startup_to_sample",time.monotonic()-startup_started)
+                startup_started=None
             buf=sample.get_buffer()
             data.extend(buf.extract_dup(0,buf.get_size()))
         if len(data)!=count*SECTOR:
             raise OSError("Unexpected GStreamer buffer size")
         self.next_pos=pos+count
-        if read_started is not None and not reposition:
+        if read_started is not None and not reposition and not direct_start:
             diag.observe("gst_sequential_read",time.monotonic()-read_started,count)
         return bytes(data)
     def close(self):
@@ -204,7 +217,7 @@ class VerifiedDrive:
         self.profile=GSTREAMER_PROFILES[mode]
         print(f"GStreamer {mode}: paranoia-mode={self.profile}",flush=True)
     def sectors(self,pos,count):
-        # Lazy preroll after TOC identification, on the scheduler's only reader.
+        # Lazy direct startup after TOC identification, on the scheduler's only reader.
         if self.reader is None:
             begun=time.monotonic() if diag.enabled else None
             self.reader=Balanced(self.device,self.tracks[0][1],self.profile)
