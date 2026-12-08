@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.3.0-dev.5 — conservative stream cancellation
+
+- Balanced and Secure HTTP reads detect definitive socket hangup/error while waiting for scheduler requests.
+- Remove disconnected queued requests; release disconnected handlers waiting for active reads without interrupting the native read or its forward window.
+- Preserve valid concurrent streams, TCP half-close semantics, cache policy and correction profiles. Fast mode unchanged.
+- Add cancellation diagnostics and offline regression tests. TCP FIN alone may not establish that the peer has stopped receiving; physical validation pending.
+
 ## 1.3.0-dev.4 — restore verified scheduling baseline
 
 - Restore dev.2 non-interruptible forward windows for all production modes after dev.3 physical testing exposed seek amplification and playback failures.
