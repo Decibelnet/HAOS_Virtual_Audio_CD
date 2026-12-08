@@ -17,6 +17,9 @@ configuration:
   reading_mode:
     name: CD reading mode
     description: Fast prioritises responsiveness. Balanced uses GStreamer with fragment and overlap verification. Secure uses maximum available correction and may increase startup and seeking delays.
+  paranoia_cache_sectors:
+    name: Paranoia cache model (sectors)
+    description: "Experimental drive-cache model for Balanced and Secure only, not RAM capacity. -1 = automatic (recommended for unknown drives). Use 300, 600, 900 or 1200 only after drive-cache validation; too small a model may compromise verification."
   cache_size_mib:
     name: Audio cache size (MiB)
     description: "Maximum RAM allocated to cached CD audio sectors. Recommended: 32 MiB."
