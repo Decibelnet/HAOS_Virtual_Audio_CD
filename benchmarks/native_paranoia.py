@@ -126,8 +126,11 @@ def run(device,modes,repeats):
                 started=time.monotonic()
                 reader=Native(device,mode)
                 init=time.monotonic()-started
-                if reader.first!=origin or reader.last!=tracks[-1][2]-1:
-                    raise OSError("Native TOC differs from validated audio TOC")
+                # Native disc extent may include first-track pregap. Keep
+                # all requested positions in the validated libcdio audio TOC.
+                if reader.first>origin or reader.last<tracks[-1][2]-1:
+                    raise OSError("Native readable extent does not contain validated audio TOC")
+                print(f"EXTENT native={reader.first}..{reader.last} validated={origin}..{tracks[-1][2]-1}; explicit absolute LSN seeks; PCM verification required",flush=True)
                 print(f"METHOD trial={trial+1} mode={mode} init_total={init:.3f}s",flush=True)
                 for name,pos,count in windows:
                     reader.events.clear()
