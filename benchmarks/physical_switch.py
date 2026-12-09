@@ -54,7 +54,7 @@ def candidate(cancel=False):
                                 self.last_track=None
                                 break
                             if cursor in self.cache:''')
-        replace("        self.worker=Thread(","        self.cancel_yields=0\\n        self.abandoned=0\\n        self.worker=Thread(")
+        replace("        self.worker=Thread(","        self.cancel_yields=0\n        self.abandoned=0\n        self.worker=Thread(")
     namespace=dict(vars(scheduler))
     exec(compile(source,"<experimental scheduler>","exec"),namespace)
     return namespace["ScheduledReader"]
