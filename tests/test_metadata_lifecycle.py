@@ -49,7 +49,8 @@ class LifecycleTests(unittest.TestCase):
                 return self.is_set()
         def meta(name):
             return {1:dict(title=name,artist="Artist",album=name,album_artist="Artist",date="",track="1/1",disc="1")}
-        def session(drive,capacity):
+        def session(drive,capacity,adaptive=False):
+            self_test.assertFalse(adaptive)  # default Fast session
             s=SimpleNamespace(id="a" if not sessions else "b",drive=drive,valid=Event(),
                               reader=SimpleNamespace(cache={},worker=SimpleNamespace(is_alive=lambda:False)),
                               close=drive.close)
