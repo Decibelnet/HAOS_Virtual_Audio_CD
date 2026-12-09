@@ -21,13 +21,16 @@ def stream_disconnect_check(check):
 
 
 class ScheduledReader:
-    def __init__(self,reader,tracks,capacity_bytes,metrics=None,batch=128,early=False,max_pending=MAX_PENDING,interrupt_read_ahead=False):
+    def __init__(self,reader,tracks,capacity_bytes,metrics=None,batch=128,early=False,max_pending=MAX_PENDING,interrupt_read_ahead=False,adaptive=False):
         self.reader=reader
         self.tracks=tracks
         self.capacity=capacity_bytes//SECTOR
         self.batch=min(batch,self.capacity//2)
         self.early=early
         self.interrupt_read_ahead=interrupt_read_ahead
+        self.adaptive=adaptive
+        self.last_track=None
+        self.contention=0
         self.active=False
         self.current=None
         if max_pending<1:
@@ -77,7 +80,7 @@ class ScheduledReader:
                 return data
             if len(self.pending)>=self.max_pending:
                 raise OSError("Scheduler request queue full")
-            req={"pos":pos,"count":count,"end":end,"done":Event(),"queued":time.monotonic()}
+            req={"pos":pos,"count":count,"end":end,"done":Event(),"queued":time.monotonic(),"disconnect":check if self.adaptive else None}
             self.pending.append(req)
             if diag.enabled:
                 diag.observe("cache_miss",units=count)
@@ -119,6 +122,17 @@ class ScheduledReader:
                 req=self.pending.popleft()
                 self.active=True
                 self.current=req
+                window=self.batch
+                if self.adaptive:
+                    track=req["end"]
+                    if self.last_track is not None and track!=self.last_track:
+                        self.contention=min(4,self.contention+1)
+                    else:
+                        self.contention=max(0,self.contention-1)
+                    self.last_track=track
+                    if self.contention>=2:
+                        window=max(self.batch,min(512,self.capacity//2))
+                        diag.observe("adaptive_window",units=window)
             try:
                 if diag.enabled:
                     diag.observe("queue_wait",time.monotonic()-req["queued"])
@@ -132,7 +146,7 @@ class ScheduledReader:
                 if data is None:
                     # Fill a forward window, reading only missing sectors.
                     # Cache lock is never held during optical I/O.
-                    end=min(req["end"],pos+self.batch)
+                    end=min(req["end"],pos+window)
                     cursor=pos
                     while cursor<end:
                         with self.cv:
@@ -156,6 +170,26 @@ class ScheduledReader:
                                 if already_cached or not (cursor<=next_pos and next_end<=end):
                                     if diag.enabled:
                                         diag.observe("read_ahead_yield",units=end-cursor)
+                                    break
+                            # Only abandon speculative work after demanded bytes
+                            # are copied. Probe failures are not cancellation.
+                            if self.adaptive and req["done"].is_set():
+                                probe=req["disconnect"]
+                                disconnected=False
+                                if probe is not None:
+                                    try:
+                                        disconnected=probe()
+                                    except (OSError,ValueError):
+                                        pass
+                                if disconnected:
+                                    self.contention=0
+                                    self.last_track=None
+                                    diag.observe("adaptive_cancel_yield",units=end-cursor)
+                                    break
+                                if (window>self.batch and cursor>=pos+self.batch
+                                        and self.pending
+                                        and time.monotonic()-self.pending[0]["queued"]>=3.0):
+                                    diag.observe("adaptive_deadline_yield",units=end-cursor)
                                     break
                             if cursor in self.cache:
                                 self.cache.move_to_end(cursor)
