@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.3.0-dev.8 — adaptive verified scheduling
+
+- Balanced and Secure retain FIFO demand ordering and 128-sector base windows, expanding up to 512 sectors after repeated cross-track contention; capacity remains bounded.
+- Yield expanded speculative windows after the base window when the oldest pending request has waited three seconds. This is a scheduling heuristic, not a guaranteed latency limit.
+- Confirmed disconnects abandon speculative reading after demanded bytes are copied and reset contention history; native operations are not forcibly interrupted. Failed socket probes are treated as unknown state.
+- Fast mode, optical correction settings, RAM allocation and metadata unchanged.
+- Standalone physical overlap tests on the tested Slimtype drive and Leonard Cohen disc: 24/24 PCM window matches, longer trials reduced mean seeks by 75–79%. Corrected socket-pair switching benchmark: 12/12 trials passed, cancellation-aware first-data latency 2.040–2.120 seconds. Full HTTP and Music Assistant listening validation pending.
+- Add offline adaptive scheduler regression coverage.
+
 ## 1.3.0-dev.7 — opt-in paranoia cache model
 
 - Add independent `paranoia_cache_sectors` option for Balanced and Secure; -1 preserves automatic sizing, explicit choices 300, 600, 900 and 1200 sectors.
