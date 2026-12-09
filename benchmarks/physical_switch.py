@@ -78,7 +78,7 @@ class ObservedDrive:
             req=r.current
             eligible=(req is not None and req["end"]==self.drive.tracks[6][2]
                       and req["done"].is_set() and pos>=req["pos"]+48
-                      and bool(r.pending)
+                      and any(q["end"]==self.drive.tracks[7][2] for q in r.pending)
                       and (self.policy=="fifo" or r.contention>=2))
             if eligible and not self.trigger.is_set():
                 self.event=(req["pos"],pos,count,len(r.pending))
@@ -95,6 +95,7 @@ def main():
     p.add_argument("--device",default="/dev/sr0")
     p.add_argument("--modes",nargs="+",choices=("balanced","secure"),default=["balanced","secure"])
     p.add_argument("--repeats",type=int,choices=(1,2,3),default=2)
+    p.add_argument("--policies",nargs="+",choices=("fifo","adaptive","cancel_reset"),default=["fifo","adaptive","cancel_reset"])
     a=p.parse_args()
     classes={"fifo":scheduler.ScheduledReader,"adaptive":candidate(),"cancel_reset":candidate(True)}
     d=Drive(a.device)
@@ -115,7 +116,7 @@ def main():
         d.close()
     failures=0
     for rep in range(a.repeats):
-        configs=[(m,k) for m in a.modes for k in classes]
+        configs=[(m,k) for m in a.modes for k in a.policies]
         if rep%2: configs.reverse()
         for mode,policy in configs:
             reader=drive=None
