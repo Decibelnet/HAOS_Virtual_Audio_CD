@@ -30,6 +30,7 @@ class ScheduledReader:
         self.interrupt_read_ahead=interrupt_read_ahead
         self.adaptive=adaptive
         self.last_track=None
+        self.last_pos=None
         self.contention=0
         self.active=False
         self.current=None
@@ -125,11 +126,13 @@ class ScheduledReader:
                 window=self.batch
                 if self.adaptive:
                     track=req["end"]
-                    if self.last_track is not None and track!=self.last_track:
+                    distant=self.last_pos is not None and abs(req["pos"]-self.last_pos)>512
+                    if self.last_track is not None and (track!=self.last_track or distant):
                         self.contention=min(4,self.contention+1)
                     else:
                         self.contention=max(0,self.contention-1)
                     self.last_track=track
+                    self.last_pos=req["pos"]
                     if self.contention>=2:
                         window=max(self.batch,min(512,self.capacity//2))
                         diag.observe("adaptive_window",units=window)
@@ -184,11 +187,13 @@ class ScheduledReader:
                                 if disconnected:
                                     self.contention=0
                                     self.last_track=None
+                                    self.last_pos=None
                                     diag.observe("adaptive_cancel_yield",units=end-cursor)
                                     break
                                 if (window>self.batch and cursor>=pos+self.batch
                                         and self.pending
-                                        and time.monotonic()-self.pending[0]["queued"]>=3.0):
+                                        and time.monotonic()-self.pending[0]["queued"]>=
+                                        (5.0 if self.pending[0]["end"]==req["end"] else 3.0)):
                                     diag.observe("adaptive_deadline_yield",units=end-cursor)
                                     break
                             if cursor in self.cache:
