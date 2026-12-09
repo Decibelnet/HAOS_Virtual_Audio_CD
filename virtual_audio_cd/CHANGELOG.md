@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.3.0-dev.9 — same-track contention
+
+- Detect repeated distant demand within a track (more than 512 sectors between dispatched request starts), alongside existing cross-track detection.
+- Use a five-second competing-request safeguard when the oldest pending request belongs to the active track; retain three seconds across tracks. These are heuristics, not latency guarantees.
+- Reset sector-locality history on confirmed cancellation. Preserve FIFO, cache bounds, correction and Fast mode.
+- Balanced physical threshold sweep: 6/6 trials, 12/12 exact PCM matches; five-second mean throughput 123.98 sectors/s, worst request wait 5.961s. Mixed workloads, Secure mode and actual seek/resume playback remain to be validated.
+
 ## 1.3.0-dev.8 — adaptive verified scheduling
 
 - Balanced and Secure retain FIFO demand ordering and 128-sector base windows, expanding up to 512 sectors after repeated cross-track contention; capacity remains bounded.
