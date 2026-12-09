@@ -477,7 +477,7 @@ def main():
     mode=options.get("reading_mode","fast")
     scheduler=options.get("scheduler","legacy")
     from drive_discovery import select
-    print(f"Virtual Audio CD 1.3.0-dev.8 — mode={mode}; paranoia_cache_sectors={options['paranoia_cache_sectors'] if mode!='fast' else 'ignored (Fast)'}")
+    print(f"Virtual Audio CD 1.3.0-dev.9 — mode={mode}; paranoia_cache_sectors={options['paranoia_cache_sectors'] if mode!='fast' else 'ignored (Fast)'}")
     configured=options.get("optical_device")
     device=select(configured)
     dynamic=options.get("dynamic_webdav",False) or options.get("presentation_protocol")=="opensubsonic"
