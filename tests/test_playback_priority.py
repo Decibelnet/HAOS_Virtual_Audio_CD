@@ -31,7 +31,7 @@ class PriorityTests(unittest.TestCase):
         b=self.req(self.old,0)
         p=self.req(self.a,22500)
         self.assertIs(self.choose(b,p),p)
-        self.assertIs(self.choose(self.req(self.old,0,21),p)["identity"][1],self.old)
+        self.assertEqual(self.choose(self.req(self.old,0,21),p)["identity"][1],self.old)
     def test_quota(self):
         b=self.req(self.old,0)
         p=self.req(self.a,22500)
