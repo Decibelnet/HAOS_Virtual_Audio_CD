@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.3.0-dev.11 — observation-only playback reserve
+
+- Count PCM bytes after successful HTTP writes, excluding WAV headers and metadata.
+- Estimate reserve from written PCM duration minus elapsed monotonic time since first PCM write and a one-second margin.
+- Observe newest inferred seek per disc session, track and client, clearing preference on termination without restoring older requests.
+- Emit STREAM_RESERVE every two seconds for preferred requests when read diagnostics are enabled, including during stalled transfers.
+- HTTP writes do not establish actual MA buffer occupancy. Estimation remains experimental and observation-only; scheduler unchanged.
+- Add reserve accounting, decay, handover and isolation regression tests.
+
 ## 1.3.0-dev.10 — observation-only stream inference
 
 - With read diagnostics enabled, classify authenticated OpenSubsonic audio GET ranges using actual WAV header length, disc session, track, client address, active request and recent near-origin evidence.
