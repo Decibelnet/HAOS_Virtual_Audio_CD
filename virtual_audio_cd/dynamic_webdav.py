@@ -94,7 +94,7 @@ def prepare_verified_session(session, reading_mode, stopping):
     if stopping.is_set() or not session.valid.is_set():
         raise OSError("Disc preparation cancelled")
     _, start, end = session.drive.tracks[0]
-    count = min(session.reader.batch, end-start)
+    count = min(512, session.reader.capacity, end-start)
     begun = time.monotonic()
     print(f"Preparing verified audio: session={session.id}; sectors={count}", flush=True)
     session.sectors(start, count)
