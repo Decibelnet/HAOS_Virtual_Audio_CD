@@ -109,7 +109,7 @@ def prepare_verified_session(session, reading_mode, stopping):
     print(f"Verified audio prepared: session={session.id}; sectors={count}; elapsed={elapsed:.3f}s", flush=True)
 
 
-def run(device,Drive,VirtualWav,capacity,tag_test=False,auto_metadata=False,auto_artwork=False,protocol="webdav",sonic_username="",sonic_password="",configured_device=None,mqtt_companion=False,non_audio_error=(),fallback_artwork=False,reading_mode="fast",preferred_country="none",prefer_standalone=True):
+def run(device,Drive,VirtualWav,capacity,tag_test=False,auto_metadata=False,auto_artwork=False,protocol="webdav",sonic_username="",sonic_password="",configured_device=None,mqtt_companion=False,non_audio_error=(),fallback_artwork=False,reading_mode="fast",preferred_country="none",prefer_standalone=True,playback_priority=False):
     from companion import Companion,metadata_status
     companion=Companion(mqtt_companion)
     catalogue=Catalogue()
@@ -378,6 +378,8 @@ def run(device,Drive,VirtualWav,capacity,tag_test=False,auto_metadata=False,auto
                         guarded.check()
                         session=Session(guarded,capacity,adaptive=reading_mode in ("balanced","secure"))
                         session.cancel_disconnected_streams=reading_mode in ("balanced","secure")
+                        session.playback_priority=playback_priority and protocol=="opensubsonic" and reading_mode in ("balanced","secure")
+                        print(f"Playback-aware scheduling: {session.playback_priority}",flush=True)
                         drive=None  # ownership transferred to Session
                         companion.update(audio_cd_present="ON",track_count=len(guarded.tracks),
                                          disc_duration=round(sum(e-s for _,s,e in guarded.tracks)/75,2),
