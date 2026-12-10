@@ -11,6 +11,7 @@ from scheduler import stream_disconnect_check
 import read_diagnostics as diag
 from threading import BoundedSemaphore, Lock
 from collections import OrderedDict
+from dataclasses import dataclass
 
 MAX_CONNECTIONS=32
 MAX_TARGET=8192
@@ -22,6 +23,26 @@ def disconnected_socket(connection):
     poll.register(connection,mask)
     return any(events & mask for _,events in poll.poll(0))
 
+@dataclass
+class ReserveObservation:
+    header: int
+    first_pcm: float | None = None
+    pcm_bytes: int = 0
+
+    def delivered(self, start, count, now):
+        pcm=max(0,start+count-max(start,self.header))
+        if pcm:
+            if self.first_pcm is None:
+                self.first_pcm=now
+            self.pcm_bytes+=pcm
+
+    def estimate(self, now):
+        elapsed=max(0.,now-self.first_pcm) if self.first_pcm is not None else 0.
+        seconds=self.pcm_bytes/176400
+        reserve=max(0.,seconds-elapsed-1.)
+        state="recovery" if reserve<8 else "build" if reserve<15 else "healthy"
+        return seconds,elapsed,reserve,state
+
 class StreamInference:
     """Bounded observation-only request registry; never controls scheduling."""
     def __init__(self):
@@ -29,6 +50,8 @@ class StreamInference:
         self.active={}
         self.recent=OrderedDict()
         self.serial=0
+        self.reserves={}
+        self.preferred={}
 
     def begin(self, session, track, client, start, end, size, header, now):
         key=(session,track,client)
@@ -59,11 +82,29 @@ class StreamInference:
             self.active[token]=(key,end==size-1 and end-start+1>=176400)
             if reason=="distant_same_track_seek":
                 self.recent.pop(key,None)
+                self.preferred[key]=token
+            self.reserves[token]=ReserveObservation(header)
             return token,reason,offset
+
+    def delivered(self, token, start, count, now):
+        with self.lock:
+            observation=self.reserves.get(token)
+            if observation is not None:
+                observation.delivered(start,count,now)
+
+    def snapshot(self, now):
+        with self.lock:
+            return [(token,self.reserves[token].estimate(now))
+                    for token in self.preferred.values() if token in self.reserves]
 
     def finish(self, token):
         with self.lock:
-            self.active.pop(token,None)
+            entry=self.active.pop(token,None)
+            self.reserves.pop(token,None)
+            if entry is not None and self.preferred.get(entry[0])==token:
+                del self.preferred[entry[0]]
+                return True
+            return False
 
 DAV="{DAV:}"
 ET.register_namespace("D","DAV:")
@@ -256,6 +297,8 @@ def make_server(files, port=8765, host="0.0.0.0", metrics=None, handler_factory=
                         infer_token,reason,offset=inference.begin(session.id,base.start,self.client_address[0],start,end,size,header,time.monotonic())
                         role="priority_candidate" if reason=="distant_same_track_seek" else "normal"
                         print(f"STREAM_INFER id={infer_token} role={role} reason={reason} session={session.id} track_lsn={base.start} offset_seconds={offset:.3f} range={start}-{end}",flush=True)
+                        if role=="priority_candidate":
+                            print(f"STREAM_RESERVE preferred={infer_token} observation_only=true",flush=True)
                     except Exception:
                         print("STREAM_INFER unavailable",flush=True)
                 while start<=end:
@@ -282,6 +325,8 @@ def make_server(files, port=8765, host="0.0.0.0", metrics=None, handler_factory=
                     if metrics:
                         metrics.add("HTTP socket write",time.monotonic()-t)
                     sent+=count
+                    if infer_token is not None:
+                        inference.delivered(infer_token,start,count,time.monotonic())
                     start+=count
             except (BrokenPipeError,ConnectionResetError) as exc:
                 outcome="disconnected"
@@ -293,11 +338,19 @@ def make_server(files, port=8765, host="0.0.0.0", metrics=None, handler_factory=
                 print(f"{self.protocol_label} transfer complete {label}: sent={sent}, elapsed={time.monotonic()-begun:.3f}s",flush=True)
             finally:
                 if infer_token is not None:
-                    inference.finish(infer_token)
+                    if inference.finish(infer_token):
+                        print(f"STREAM_RESERVE cleared={infer_token} reason={outcome} observation_only=true",flush=True)
                     print(f"STREAM_INFER id={infer_token} ended={outcome} sent={sent}",flush=True)
                 if traced:
                     diag.stream_ended()
     class Server(ThreadingHTTPServer):
+        last_reserve_log=0.
+        def service_actions(self):
+            now=time.monotonic()
+            if diag.enabled and now-self.last_reserve_log>=2.0:
+                self.last_reserve_log=now
+                for token,(pcm,elapsed,reserve,state) in inference.snapshot(now):
+                    print(f"STREAM_RESERVE id={token} pcm_written_s={pcm:.3f} elapsed_s={elapsed:.3f} estimated_reserve_s={reserve:.3f} state={state} observation_only=true",flush=True)
         daemon_threads=False
         block_on_close=True
         allow_reuse_address=True
