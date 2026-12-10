@@ -41,3 +41,7 @@ configuration:
   read_diagnostics:
     name: Audio read diagnostics
     description: Enable cumulative playback timing and cache diagnostics in the app log. Leave disabled for normal listening.
+
+  playback_priority:
+    name: Experimental playback-aware scheduling
+    description: Opt-in reserve-aware scheduling for OpenSubsonic Balanced and Secure modes. May delay competing streams. Disable to restore normal adaptive scheduling.
