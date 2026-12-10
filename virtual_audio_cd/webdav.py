@@ -56,7 +56,9 @@ class StreamInference:
                 reason="no_recent_probe"
             else:
                 reason="distant_same_track_seek"
-            self.active[token]=(key,end==size-1 and end>=header)
+            self.active[token]=(key,end==size-1 and end-start+1>=176400)
+            if reason=="distant_same_track_seek":
+                self.recent.pop(key,None)
             return token,reason,offset
 
     def finish(self, token):
