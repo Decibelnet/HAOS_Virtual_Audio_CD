@@ -185,7 +185,7 @@ class ScheduledReader:
                     if (priority is not None and req["identity"][1]==priority[1] and priority[2]<15
                             and any(q.get("identity")!=req["identity"] and q["end"]==req["end"] and (other_state:=self.priority(q)) is not None and other_state[0]==priority[0] for q in self.pending)
                             and not all(i in self.cache for i in range(req["pos"],req["pos"]+req["count"]))):
-                        minimum=max(self.batch,min(512,self.capacity//2))
+                        minimum=max(self.batch,min(768,self.capacity//2))
                         if window<minimum:
                             window=minimum
                             diag.observe("reserve_window",units=window)
