@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.3.0-dev.13 — initial verified playback reserve
+
+- Prepare up to 512 first-track sectors before publishing Balanced/Secure audio, bounded by cache capacity and track length.
+- Keep Fast mode and playback-aware scheduling parameters unchanged.
+- Restrict OpenSubsonic stream inference to WAV audio, avoiding artwork inference warnings.
+- Add startup reserve regression tests. Physical startup continuity validation pending.
+
 ## 1.3.0-dev.12 — experimental playback-aware scheduling
 
 - Opt-in playback_priority (default false), effective only for OpenSubsonic Balanced/Secure.
