@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.3.0-dev.14 — preferred recovery window
+
+- Increase the preferred low-reserve read window from 512 to 768 sectors when same-group competition exists and estimated reserve is below 15 seconds.
+- Retain the 512-sector normal adaptive window and initial verified preparation, existing priority quotas, fairness safeguards and Fast mode behaviour.
+- Physical recovery-window sweep supports the candidate; live playback validation pending.
+
 ## 1.3.0-dev.13 — initial verified playback reserve
 
 - Prepare up to 512 first-track sectors before publishing Balanced/Secure audio, bounded by cache capacity and track length.
