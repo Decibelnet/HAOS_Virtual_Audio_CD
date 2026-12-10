@@ -2,14 +2,14 @@
 DEFAULTS=dict(presentation_protocol="opensubsonic",reading_mode="fast",scheduler="adaptive",
               cache_size_mib=32,paranoia_cache_sectors=-1,dynamic_webdav=True,sonic_username="cd",sonic_password="",
               auto_metadata=False,auto_artwork=False,mqtt_companion=False,fallback_artwork=True,
-              preferred_country="none",prefer_standalone=True,read_diagnostics=False)
+              preferred_country="none",prefer_standalone=True,read_diagnostics=False,playback_priority=False)
 DIAGNOSTICS=("metadata_test","session_test","disc_state_test","concurrent_test","integrity_test","wav_tag_test")
 
 def validate_development_options(raw):
     if not isinstance(raw,dict):
         raise ValueError("Configuration must be a mapping")
     opts={**DEFAULTS,**dict.fromkeys(DIAGNOSTICS,False),**raw}
-    for key in ("dynamic_webdav","auto_metadata","auto_artwork","mqtt_companion","fallback_artwork","prefer_standalone","read_diagnostics",*DIAGNOSTICS):
+    for key in ("dynamic_webdav","auto_metadata","auto_artwork","mqtt_companion","fallback_artwork","prefer_standalone","read_diagnostics","playback_priority",*DIAGNOSTICS):
         if type(opts[key]) is not bool:
             raise ValueError(key+" must be true or false")
     for key,allowed in (("presentation_protocol",("webdav","opensubsonic")),
@@ -52,7 +52,7 @@ def validate_development_options(raw):
 PUBLIC_OPTIONS=frozenset(("optical_device","presentation_protocol","sonic_username",
                           "sonic_password","reading_mode","cache_size_mib","paranoia_cache_sectors",
                           "auto_metadata","auto_artwork","fallback_artwork","mqtt_companion",
-                          "preferred_country","prefer_standalone","read_diagnostics"))
+                          "preferred_country","prefer_standalone","read_diagnostics","playback_priority"))
 RETIRED_OPTIONS=frozenset((*DIAGNOSTICS,"dynamic_webdav","scheduler"))
 
 def validate_options(raw):
