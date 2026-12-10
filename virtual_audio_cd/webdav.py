@@ -308,7 +308,7 @@ def make_server(files, port=8765, host="0.0.0.0", metrics=None, handler_factory=
             priority_enabled=bool(getattr(getattr(item,"session",None),"playback_priority",False))
             outcome="error"
             try:
-                if (traced or priority_enabled) and self.protocol_label=="OpenSubsonic":
+                if (traced or priority_enabled) and self.protocol_label=="OpenSubsonic" and getattr(item,"content_type","audio/wav")=="audio/wav":
                     try:
                         session=item.session
                         wav=item.wav
