@@ -92,6 +92,17 @@ class StreamInference:
             if observation is not None:
                 observation.delivered(start,count,now)
 
+    def scheduling_state(self, token, now):
+        with self.lock:
+            entry=self.active.get(token)
+            if entry is None or not entry[1]:
+                return None
+            key=entry[0]
+            preferred=self.preferred.get(key)
+            if preferred is None:
+                return None
+            return key,preferred,self.reserves[preferred].estimate(now)[2]
+
     def snapshot(self, now):
         with self.lock:
             return [(token,self.reserves[token].estimate(now))
@@ -286,9 +297,10 @@ def make_server(files, port=8765, host="0.0.0.0", metrics=None, handler_factory=
             if traced:
                 diag.stream_started()
             infer_token=None
+            priority_enabled=bool(getattr(getattr(item,"session",None),"playback_priority",False))
             outcome="error"
             try:
-                if traced and self.protocol_label=="OpenSubsonic":
+                if (traced or priority_enabled) and self.protocol_label=="OpenSubsonic":
                     try:
                         session=item.session
                         wav=item.wav
@@ -298,14 +310,15 @@ def make_server(files, port=8765, host="0.0.0.0", metrics=None, handler_factory=
                         role="priority_candidate" if reason=="distant_same_track_seek" else "normal"
                         print(f"STREAM_INFER id={infer_token} role={role} reason={reason} session={session.id} track_lsn={base.start} offset_seconds={offset:.3f} range={start}-{end}",flush=True)
                         if role=="priority_candidate":
-                            print(f"STREAM_RESERVE preferred={infer_token} observation_only=true",flush=True)
+                            print(f"STREAM_RESERVE preferred={infer_token} observation_only={str(not priority_enabled).lower()}",flush=True)
                     except Exception:
                         print("STREAM_INFER unavailable",flush=True)
                 while start<=end:
                     count=min(65536,end-start+1)
                     t=time.monotonic() if metrics or traced else 0
                     if getattr(getattr(item,"session",None),"cancel_disconnected_streams",False):
-                        with stream_disconnect_check(lambda:disconnected_socket(self.connection)):
+                        with stream_disconnect_check(lambda:disconnected_socket(self.connection),
+                                (inference,infer_token) if priority_enabled and infer_token is not None else None):
                             data=item.read_at(start,count)
                     else:
                         data=item.read_at(start,count)
@@ -339,7 +352,7 @@ def make_server(files, port=8765, host="0.0.0.0", metrics=None, handler_factory=
             finally:
                 if infer_token is not None:
                     if inference.finish(infer_token):
-                        print(f"STREAM_RESERVE cleared={infer_token} reason={outcome} observation_only=true",flush=True)
+                        print(f"STREAM_RESERVE cleared={infer_token} reason={outcome} observation_only={str(not priority_enabled).lower()}",flush=True)
                     print(f"STREAM_INFER id={infer_token} ended={outcome} sent={sent}",flush=True)
                 if traced:
                     diag.stream_ended()
