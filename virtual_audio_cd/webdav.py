@@ -9,7 +9,8 @@ import hashlib
 import select
 from scheduler import stream_disconnect_check
 import read_diagnostics as diag
-from threading import BoundedSemaphore
+from threading import BoundedSemaphore, Lock
+from collections import OrderedDict
 
 MAX_CONNECTIONS=32
 MAX_TARGET=8192
@@ -21,12 +22,54 @@ def disconnected_socket(connection):
     poll.register(connection,mask)
     return any(events & mask for _,events in poll.poll(0))
 
+class StreamInference:
+    """Bounded observation-only request registry; never controls scheduling."""
+    def __init__(self):
+        self.lock=Lock()
+        self.active={}
+        self.recent=OrderedDict()
+        self.serial=0
+
+    def begin(self, session, track, client, start, end, size, header, now):
+        key=(session,track,client)
+        offset=max(0,start-header)/176400
+        with self.lock:
+            self.serial+=1
+            token=self.serial
+            for k,t in list(self.recent.items()):
+                if now-t>15:
+                    del self.recent[k]
+            older=any(k==key and e for k,e in self.active.values())
+            if start<=header+176400:
+                self.recent[key]=now
+                self.recent.move_to_end(key)
+                while len(self.recent)>128:
+                    self.recent.popitem(last=False)
+                reason="header_probe" if start<header else "audio_start"
+            elif offset<30:
+                reason="short_seek"
+            elif end!=size-1:
+                reason="bounded_range"
+            elif not older:
+                reason="no_older_stream"
+            elif key not in self.recent:
+                reason="no_recent_probe"
+            else:
+                reason="distant_same_track_seek"
+            self.active[token]=(key,end==size-1 and end>=header)
+            return token,reason,offset
+
+    def finish(self, token):
+        with self.lock:
+            self.active.pop(token,None)
+
 DAV="{DAV:}"
 ET.register_namespace("D","DAV:")
 
 def make_server(files, port=8765, host="0.0.0.0", metrics=None, handler_factory=None, max_connections=MAX_CONNECTIONS):
     if max_connections < 1:
         raise ValueError("max_connections must be positive")
+    inference=StreamInference()
     slots=BoundedSemaphore(max_connections)
     stamp=formatdate(time.time(),usegmt=True)
     session=str(time.time_ns())
@@ -199,7 +242,20 @@ def make_server(files, port=8765, host="0.0.0.0", metrics=None, handler_factory=
             traced=diag.enabled and getattr(item,"content_type","audio/wav")=="audio/wav"
             if traced:
                 diag.stream_started()
+            infer_token=None
+            outcome="error"
             try:
+                if traced and self.protocol_label=="OpenSubsonic":
+                    try:
+                        session=item.session
+                        wav=item.wav
+                        header=len(wav.header)
+                        base=getattr(wav,"wav",wav)
+                        infer_token,reason,offset=inference.begin(session.id,base.start,self.client_address[0],start,end,size,header,time.monotonic())
+                        role="priority_candidate" if reason=="distant_same_track_seek" else "normal"
+                        print(f"STREAM_INFER id={infer_token} role={role} reason={reason} session={session.id} track_lsn={base.start} offset_seconds={offset:.3f} range={start}-{end}",flush=True)
+                    except Exception:
+                        print("STREAM_INFER unavailable",flush=True)
                 while start<=end:
                     count=min(65536,end-start+1)
                     t=time.monotonic() if metrics or traced else 0
@@ -226,12 +282,17 @@ def make_server(files, port=8765, host="0.0.0.0", metrics=None, handler_factory=
                     sent+=count
                     start+=count
             except (BrokenPipeError,ConnectionResetError) as exc:
+                outcome="disconnected"
                 print(f"{self.protocol_label} client disconnected {label}: sent={sent}/{end-requested+1}, elapsed={time.monotonic()-begun:.3f}s",flush=True)
             except (OSError,ValueError) as exc:
                 print(f"{self.protocol_label} stream error {label}: sent={sent}, {exc}",flush=True)
             else:
+                outcome="complete"
                 print(f"{self.protocol_label} transfer complete {label}: sent={sent}, elapsed={time.monotonic()-begun:.3f}s",flush=True)
             finally:
+                if infer_token is not None:
+                    inference.finish(infer_token)
+                    print(f"STREAM_INFER id={infer_token} ended={outcome} sent={sent}",flush=True)
                 if traced:
                     diag.stream_ended()
     class Server(ThreadingHTTPServer):
