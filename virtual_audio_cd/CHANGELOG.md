@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.3.0-dev.10 — observation-only stream inference
+
+- With read diagnostics enabled, classify authenticated OpenSubsonic audio GET ranges using actual WAV header length, disc session, track, client address, active request and recent near-origin evidence.
+- Log request IDs, inferred roles and completion outcomes; no credentials or client addresses logged. Recent evidence expires after 15 seconds and is bounded to 128 entries.
+- No scheduler, correction, cache or playback policy changes. Classification is heuristic; multiple players behind MA remain ambiguous. Live validation pending.
+- Add classifier regression tests.
+
 ## 1.3.0-dev.9 — same-track contention
 
 - Detect repeated distant demand within a track (more than 512 sectors between dispatched request starts), alongside existing cross-track detection.
