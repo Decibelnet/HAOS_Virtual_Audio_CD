@@ -52,8 +52,9 @@ class StreamInference:
         self.serial=0
         self.reserves={}
         self.preferred={}
+        self.enabled=set()
 
-    def begin(self, session, track, client, start, end, size, header, now):
+    def begin(self, session, track, client, start, end, size, header, now, priority_enabled=False):
         key=(session,track,client)
         offset=max(0,start-header)/176400
         with self.lock:
@@ -84,6 +85,8 @@ class StreamInference:
                 self.recent.pop(key,None)
                 self.preferred[key]=token
             self.reserves[token]=ReserveObservation(header)
+            if priority_enabled:
+                self.enabled.add(token)
             return token,reason,offset
 
     def delivered(self, token, start, count, now):
@@ -108,8 +111,13 @@ class StreamInference:
             return [(token,self.reserves[token].estimate(now))
                     for token in self.preferred.values() if token in self.reserves]
 
+    def is_enabled(self, token):
+        with self.lock:
+            return token in self.enabled
+
     def finish(self, token):
         with self.lock:
+            self.enabled.discard(token)
             entry=self.active.pop(token,None)
             self.reserves.pop(token,None)
             if entry is not None and self.preferred.get(entry[0])==token:
@@ -306,7 +314,7 @@ def make_server(files, port=8765, host="0.0.0.0", metrics=None, handler_factory=
                         wav=item.wav
                         header=len(wav.header)
                         base=getattr(wav,"wav",wav)
-                        infer_token,reason,offset=inference.begin(session.id,base.start,self.client_address[0],start,end,size,header,time.monotonic())
+                        infer_token,reason,offset=inference.begin(session.id,base.start,self.client_address[0],start,end,size,header,time.monotonic(),priority_enabled)
                         role="priority_candidate" if reason=="distant_same_track_seek" else "normal"
                         print(f"STREAM_INFER id={infer_token} role={role} reason={reason} session={session.id} track_lsn={base.start} offset_seconds={offset:.3f} range={start}-{end}",flush=True)
                         if role=="priority_candidate":
@@ -363,7 +371,7 @@ def make_server(files, port=8765, host="0.0.0.0", metrics=None, handler_factory=
             if diag.enabled and now-self.last_reserve_log>=2.0:
                 self.last_reserve_log=now
                 for token,(pcm,elapsed,reserve,state) in inference.snapshot(now):
-                    print(f"STREAM_RESERVE id={token} pcm_written_s={pcm:.3f} elapsed_s={elapsed:.3f} estimated_reserve_s={reserve:.3f} state={state} observation_only=true",flush=True)
+                    print(f"STREAM_RESERVE id={token} pcm_written_s={pcm:.3f} elapsed_s={elapsed:.3f} estimated_reserve_s={reserve:.3f} state={state} observation_only={str(not inference.is_enabled(token)).lower()}",flush=True)
         daemon_threads=False
         block_on_close=True
         allow_reuse_address=True
