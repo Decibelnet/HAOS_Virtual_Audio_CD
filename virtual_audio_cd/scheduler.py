@@ -10,14 +10,17 @@ MAX_PENDING=32
 _stream=local()
 
 @contextmanager
-def stream_disconnect_check(check):
+def stream_disconnect_check(check,identity=None):
     """Scope the connection check to this synchronous HTTP handler thread."""
     previous=getattr(_stream,"check",None)
+    previous_identity=getattr(_stream,"identity",None)
+    _stream.identity=identity
     _stream.check=check
     try:
         yield
     finally:
         _stream.check=previous
+        _stream.identity=previous_identity
 
 
 class ScheduledReader:
@@ -32,6 +35,8 @@ class ScheduledReader:
         self.last_track=None
         self.last_pos=None
         self.contention=0
+        self.priority_credit=0
+        self.priority_owner=None
         self.active=False
         self.current=None
         if max_pending<1:
@@ -81,7 +86,7 @@ class ScheduledReader:
                 return data
             if len(self.pending)>=self.max_pending:
                 raise OSError("Scheduler request queue full")
-            req={"pos":pos,"count":count,"end":end,"done":Event(),"queued":time.monotonic(),"disconnect":check if self.adaptive else None}
+            req={"pos":pos,"count":count,"end":end,"done":Event(),"queued":time.monotonic(),"disconnect":check if self.adaptive else None,"identity":getattr(_stream,"identity",None)}
             self.pending.append(req)
             if diag.enabled:
                 diag.observe("cache_miss",units=count)
@@ -114,13 +119,53 @@ class ScheduledReader:
             raise OSError("Scheduled CD read failed") from req["error"]
         return req["data"]
 
+    def priority(self, req):
+        identity=req.get("identity")
+        if identity is None:
+            return None
+        registry,token=identity
+        return registry.scheduling_state(token,time.monotonic())
+
+    def dispatch(self):
+        # Only reorder within the oldest request's active client/track group.
+        # Registry never calls the scheduler; lock order is scheduler -> registry.
+        oldest=self.pending[0]
+        state=self.priority(oldest) if self.adaptive else None
+        if state is None:
+            return self.pending.popleft(),None
+        group,preferred,reserve=state
+        owner=(oldest["identity"][0],preferred)
+        if self.priority_owner!=owner:
+            self.priority_owner=owner
+            self.priority_credit=0
+        p=next((q for q in self.pending if q.get("identity")==owner),None)
+        b=next((q for q in self.pending if q.get("identity")!=owner),None)
+        if p is None or b is None or self.priority(b) is None or self.priority(b)[0]!=group or p["end"]!=b["end"] or abs(p["pos"]-b["pos"])<=512:
+            req=self.pending.popleft()
+        else:
+            quota,age=(16,20.) if reserve<8 else (8,15.) if reserve<15 else (4,10.)
+            req=b if self.priority_credit>=quota or time.monotonic()-b["queued"]>=age else p
+            self.pending.remove(req)
+            diag.observe("playback_priority_dispatch",units=int(req is p))
+        if not all(i in self.cache for i in range(req["pos"],req["pos"]+req["count"])):
+            self.priority_credit=min(16,self.priority_credit+1) if req.get("identity")==owner else 0
+        return req,self.priority(req)
+
+    def priority_deadline(self, req, other):
+        state=self.priority(req)
+        if state is not None and req["identity"][1]==state[1] and other.get("identity")!=req["identity"]:
+            other_state=self.priority(other)
+            if other_state is not None and other_state[0]==state[0] and req["end"]==other["end"] and abs(req["pos"]-other["pos"])>512:
+                return 20. if state[2]<8 else 15. if state[2]<15 else 10.
+        return 5. if other["end"]==req["end"] else 3.
+
     def run(self):
         while True:
             with self.cv:
                 self.cv.wait_for(lambda:self.closed or self.pending)
                 if self.closed:
                     return
-                req=self.pending.popleft()
+                req,priority=self.dispatch()
                 self.active=True
                 self.current=req
                 window=self.batch
@@ -136,6 +181,13 @@ class ScheduledReader:
                     if self.contention>=2:
                         window=max(self.batch,min(512,self.capacity//2))
                         diag.observe("adaptive_window",units=window)
+                    if (priority is not None and req["identity"][1]==priority[1] and priority[2]<15
+                            and any(q.get("identity")!=req["identity"] and q["end"]==req["end"] and self.priority(q) is not None and self.priority(q)[0]==priority[0] for q in self.pending)
+                            and not all(i in self.cache for i in range(req["pos"],req["pos"]+req["count"]))):
+                        minimum=max(self.batch,min(512,self.capacity//2))
+                        if window<minimum:
+                            window=minimum
+                            diag.observe("reserve_window",units=window)
             try:
                 if diag.enabled:
                     diag.observe("queue_wait",time.monotonic()-req["queued"])
@@ -193,7 +245,7 @@ class ScheduledReader:
                                 if (window>self.batch and cursor>=pos+self.batch
                                         and self.pending
                                         and time.monotonic()-self.pending[0]["queued"]>=
-                                        (5.0 if self.pending[0]["end"]==req["end"] else 3.0)):
+                                        self.priority_deadline(req,self.pending[0])):
                                     diag.observe("adaptive_deadline_yield",units=end-cursor)
                                     break
                             if cursor in self.cache:
