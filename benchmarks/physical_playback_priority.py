@@ -12,7 +12,7 @@ def candidate():
     changes=[
         ('        self.worker=Thread(', '        self.credit=0\n        self.priority_dispatches=0\n        self.worker=Thread('),
         ('"disconnect":check if self.adaptive else None}', '"disconnect":check if self.adaptive else None,"role":threading.current_thread().name}'),
-        ('                req=self.pending.popleft()', '''                p=next((q for q in self.pending if q["role"]=="playback"),None)
+        ('                req=self.pending.popleft()\n                self.active=True', '''                p=next((q for q in self.pending if q["role"]=="playback"),None)
                 b=next((q for q in self.pending if q["role"]=="background"),None)
                 if p is not None and b is not None and p["end"]==b["end"] and abs(p["pos"]-b["pos"])>512:
                     req=b if self.credit>=2 or time.monotonic()-b["queued"]>=10 else p
@@ -21,7 +21,8 @@ def candidate():
                 else:
                     req=self.pending.popleft()
                 if not all(i in self.cache for i in range(req["pos"],req["pos"]+req["count"])):
-                    self.credit=0 if req["role"]=="background" else min(2,self.credit+1)'''),
+                    self.credit=0 if req["role"]=="background" else min(2,self.credit+1)
+                self.active=True'''),
         ('(5.0 if self.pending[0]["end"]==req["end"] else 3.0)', '''(10.0 if req["role"]=="playback" and self.pending[0]["role"]=="background" and self.pending[0]["end"]==req["end"] and abs(self.pending[0]["pos"]-req["pos"])>512 else
                                          5.0 if self.pending[0]["end"]==req["end"] else 3.0)''')]
     for old,new in changes:
