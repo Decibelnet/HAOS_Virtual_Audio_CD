@@ -140,7 +140,8 @@ class ScheduledReader:
             self.priority_credit=0
         p=next((q for q in self.pending if q.get("identity")==owner),None)
         b=next((q for q in self.pending if q.get("identity")!=owner),None)
-        if p is None or b is None or self.priority(b) is None or self.priority(b)[0]!=group or p["end"]!=b["end"] or abs(p["pos"]-b["pos"])<=512:
+        b_state=self.priority(b) if b is not None else None
+        if p is None or b is None or b_state is None or b_state[0]!=group or p["end"]!=b["end"] or abs(p["pos"]-b["pos"])<=512:
             req=self.pending.popleft()
         else:
             quota,age=(16,20.) if reserve<8 else (8,15.) if reserve<15 else (4,10.)
@@ -182,7 +183,7 @@ class ScheduledReader:
                         window=max(self.batch,min(512,self.capacity//2))
                         diag.observe("adaptive_window",units=window)
                     if (priority is not None and req["identity"][1]==priority[1] and priority[2]<15
-                            and any(q.get("identity")!=req["identity"] and q["end"]==req["end"] and self.priority(q) is not None and self.priority(q)[0]==priority[0] for q in self.pending)
+                            and any(q.get("identity")!=req["identity"] and q["end"]==req["end"] and (other_state:=self.priority(q)) is not None and other_state[0]==priority[0] for q in self.pending)
                             and not all(i in self.cache for i in range(req["pos"],req["pos"]+req["count"]))):
                         minimum=max(self.batch,min(512,self.capacity//2))
                         if window<minimum:
