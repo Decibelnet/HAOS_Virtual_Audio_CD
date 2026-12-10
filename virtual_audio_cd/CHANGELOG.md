@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.3.0-dev.12 — experimental playback-aware scheduling
+
+- Opt-in playback_priority (default false), effective only for OpenSubsonic Balanced/Secure.
+- Prioritise newest inferred same-track seek using live PCM-write reserve, 16:1 / 8:1 / 4:1 dispatch quotas and 20/15/10-second age safeguards.
+- Expand preferred read windows to 512 sectors when reserve is below 15 seconds and same-group competition exists.
+- Preserve unrelated FIFO requests and clear preference on request termination. No automatic restoration of older preferences.
+- HTTP reserve estimates remain heuristic; community testing required. Fast mode unchanged.
+
 ## 1.3.0-dev.11 — observation-only playback reserve
 
 - Count PCM bytes after successful HTTP writes, excluding WAV headers and metadata.
