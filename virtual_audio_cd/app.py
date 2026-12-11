@@ -477,7 +477,7 @@ def main():
     mode=options.get("reading_mode","fast")
     scheduler=options.get("scheduler","legacy")
     from drive_discovery import select
-    print(f"Virtual Audio CD 1.3.0-dev.14 — mode={mode}; paranoia_cache_sectors={options['paranoia_cache_sectors'] if mode!='fast' else 'ignored (Fast)'}")
+    print(f"Virtual Audio CD 1.3.0-dev.15 — mode={mode}; paranoia_cache_sectors={options['paranoia_cache_sectors'] if mode!='fast' else 'ignored (Fast)'}")
     configured=options.get("optical_device")
     device=select(configured)
     dynamic=options.get("dynamic_webdav",False) or options.get("presentation_protocol")=="opensubsonic"
@@ -525,10 +525,23 @@ def main():
         capacity=int(options.get("cache_size_mib",32))
         if not 1<=capacity<=128:
             raise ValueError("Cache size must be 1–128 MiB")
-        run(device,drive_factory,VirtualWav,capacity*1024*1024,tag_test=options.get("wav_tag_test",False),auto_metadata=options.get("auto_metadata",False),auto_artwork=options.get("auto_artwork",False),protocol=protocol,sonic_username=options.get("sonic_username",""),sonic_password=options.get("sonic_password",""),configured_device=configured,mqtt_companion=options.get("mqtt_companion",False),non_audio_error=NonAudioDiscError,fallback_artwork=options["fallback_artwork"],reading_mode=mode,
-            preferred_country=options["preferred_country"],
-            prefer_standalone=options["prefer_standalone"],
-            playback_priority=options["playback_priority"])
+        import ma_observer
+        if options["ma_observe"] and protocol=="opensubsonic":
+            try:
+                ma_observer.observer=ma_observer.Observer(options["ma_url"],options["ma_token"])
+                ma_observer.observer.start()
+            except Exception as exc:
+                ma_observer.observer=None
+                print(f"MA_OBSERVE disabled: {type(exc).__name__}",flush=True)
+        try:
+            run(device,drive_factory,VirtualWav,capacity*1024*1024,tag_test=options.get("wav_tag_test",False),auto_metadata=options.get("auto_metadata",False),auto_artwork=options.get("auto_artwork",False),protocol=protocol,sonic_username=options.get("sonic_username",""),sonic_password=options.get("sonic_password",""),configured_device=configured,mqtt_companion=options.get("mqtt_companion",False),non_audio_error=NonAudioDiscError,fallback_artwork=options["fallback_artwork"],reading_mode=mode,
+                preferred_country=options["preferred_country"],
+                prefer_standalone=options["prefer_standalone"],
+                playback_priority=options["playback_priority"])
+        finally:
+            if ma_observer.observer is not None:
+                ma_observer.observer.close()
+                ma_observer.observer=None
         return
     drive=Drive(device)
     tracks=drive.tracks

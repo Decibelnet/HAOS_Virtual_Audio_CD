@@ -45,3 +45,12 @@ configuration:
   playback_priority:
     name: Experimental playback-aware scheduling
     description: Opt-in reserve-aware scheduling for OpenSubsonic Balanced and Secure modes. May delay competing streams. Disable to restore normal adaptive scheduling.
+  ma_observe:
+    name: MA playback observation (experimental)
+    description: Observe queue state and log proposed priority only. Does not change scheduling.
+  ma_url:
+    name: MA WebSocket URL
+    description: Local ws:// address ending in /ws, or trusted wss:// endpoint.
+  ma_token:
+    name: MA access token
+    description: Music Assistant access token for queue reads. Never included in observation logs.

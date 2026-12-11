@@ -9,6 +9,7 @@ import hashlib
 import select
 from scheduler import stream_disconnect_check
 import read_diagnostics as diag
+import ma_observer
 from threading import BoundedSemaphore, Lock
 from collections import OrderedDict
 from dataclasses import dataclass
@@ -308,13 +309,18 @@ def make_server(files, port=8765, host="0.0.0.0", metrics=None, handler_factory=
             priority_enabled=bool(getattr(getattr(item,"session",None),"playback_priority",False))
             outcome="error"
             try:
-                if (traced or priority_enabled) and self.protocol_label=="OpenSubsonic" and getattr(item,"content_type","audio/wav")=="audio/wav":
+                if (traced or priority_enabled or ma_observer.observer is not None) and self.protocol_label=="OpenSubsonic" and getattr(item,"content_type","audio/wav")=="audio/wav":
                     try:
                         session=item.session
                         wav=item.wav
                         header=len(wav.header)
                         base=getattr(wav,"wav",wav)
                         infer_token,reason,offset=inference.begin(session.id,base.start,self.client_address[0],start,end,size,header,time.monotonic(),priority_enabled)
+                        if ma_observer.observer is not None:
+                            try:
+                                ma_observer.observer.begin(infer_token,getattr(self,"safe_item",""),reason)
+                            except Exception:
+                                print("MA_OBSERVE request unavailable",flush=True)
                         role="priority_candidate" if reason=="distant_same_track_seek" else "normal"
                         print(f"STREAM_INFER id={infer_token} role={role} reason={reason} session={session.id} track_lsn={base.start} offset_seconds={offset:.3f} range={start}-{end}",flush=True)
                         if role=="priority_candidate":
@@ -359,6 +365,11 @@ def make_server(files, port=8765, host="0.0.0.0", metrics=None, handler_factory=
                 print(f"{self.protocol_label} transfer complete {label}: sent={sent}, elapsed={time.monotonic()-begun:.3f}s",flush=True)
             finally:
                 if infer_token is not None:
+                    if ma_observer.observer is not None:
+                        try:
+                            ma_observer.observer.finish(infer_token)
+                        except Exception:
+                            print("MA_OBSERVE cleanup unavailable",flush=True)
                     if inference.finish(infer_token):
                         print(f"STREAM_RESERVE cleared={infer_token} reason={outcome} observation_only={str(not priority_enabled).lower()}",flush=True)
                     print(f"STREAM_INFER id={infer_token} ended={outcome} sent={sent}",flush=True)

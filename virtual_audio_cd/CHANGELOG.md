@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.3.0-dev.15 — MA playback observation
+
+- Optional read-only MA WebSocket observer; logs proposed request preference only.
+- Existing scheduler, recovery windows and optical extraction unchanged.
+- Authentication or connection failures leave audio playback operational.
+
 ## 1.3.0-dev.14 — preferred recovery window
 
 - Increase the preferred low-reserve read window from 512 to 768 sectors when same-group competition exists and estimated reserve is below 15 seconds.
