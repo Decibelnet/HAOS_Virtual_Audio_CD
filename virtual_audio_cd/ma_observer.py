@@ -24,8 +24,11 @@ def identity(item):
     return None
 
 class Observer:
-    def __init__(self,url="",token=""):
+    def __init__(self,url="",token="",scheduling=False):
         self.url,self.token=url,token
+        self.scheduling=scheduling
+        self.probe_started={}
+        self.intent_epoch=0
         self.lock=Lock()
         self.stop=Event()
         self.queues={}
@@ -49,19 +52,25 @@ class Observer:
         with self.lock:
             if q not in self.queues and len(self.queues)>=256:
                 return
+            previous=self.queues.get(q)
             self.queues[q]=(identity(data.get("current_item")),
                             identity(data.get("next_item")),
                             data.get("state"),data.get("active") is True)
+            if previous!=self.queues[q]:
+                self.intent_epoch+=1
             self.report()
 
     def begin(self,token,item,reason):
         with self.lock:
             self.requests[token]=(canonical(item),reason)
+            if reason=="header_probe":
+                self.probe_started[token]=time.monotonic()
             self.report()
 
     def finish(self,token):
         with self.lock:
             self.requests.pop(token,None)
+            self.probe_started.pop(token,None)
             self.report()
 
     def decision(self):
@@ -75,14 +84,28 @@ class Observer:
             return None,"not_playing_vacd"
         matches=[t for t,(i,r) in self.requests.items() if i==item and r in ("audio_start","distant_same_track_seek")]
         if not matches:
+            if self.scheduling:
+                probes=[t for t,(i,r) in self.requests.items() if i==item and r=="header_probe" and time.monotonic()-self.probe_started.get(t,0)<15]
+                if probes:
+                    return max(probes),"initial_matching_probe"
             return None,"await_audio"
         return max(matches),"current_item_match"
+
+    def scheduling_choice(self):
+        """Snapshot only; never call scheduler from observer lock."""
+        with self.lock:
+            if not self.scheduling or not self.ready:
+                return False,None
+            active=[v for v in self.queues.values() if v[3] and v[2] in ("playing","paused")]
+            if len(active)>1:
+                return False,None
+            return True,self.decision()[0]
 
     def report(self):
         choice=self.decision()
         if choice!=self.last:
             self.last=choice
-            print(f"MA_OBSERVE proposed={choice[0]} reason={choice[1]} observation_only=true",flush=True)
+            print(f"MA_OBSERVE proposed={choice[0]} reason={choice[1]} observation_only={str(not self.scheduling).lower()}",flush=True)
 
     async def connect(self):
         import aiohttp

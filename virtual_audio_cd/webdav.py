@@ -97,7 +97,24 @@ class StreamInference:
                 observation.delivered(start,count,now)
 
     def scheduling_state(self, token, now):
+        observer=ma_observer.observer
+        authoritative,chosen=observer.scheduling_choice() if observer is not None else (False,None)
         with self.lock:
+            if authoritative:
+                entry=self.active.get(token)
+                target=self.active.get(chosen)
+                if (entry is None or not entry[1] or target is None or not target[1]
+                        or token not in self.enabled or chosen not in self.enabled
+                        or chosen not in self.reserves):
+                    return None
+                key=entry[0]
+                if (key[0],key[2])!=(target[0][0],target[0][2]):
+                    return None
+                # Only one HTTP client in the disc session may be associated
+                # with MA. Multiple clients cannot be resolved safely.
+                if any(k[0]==key[0] and k[2]!=key[2] for k,_ in self.active.values()):
+                    return None
+                return (key[0],key[2]),chosen,self.reserves[chosen].estimate(now)[2]
             entry=self.active.get(token)
             if entry is None or not entry[1]:
                 return None

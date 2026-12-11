@@ -1,5 +1,5 @@
 name: Virtual Audio CD
-version: "1.3.0-dev.15"
+version: "1.3.0-dev.16"
 slug: virtual_audio_cd
 description: Play physical audio CDs through Music Assistant without ripping
 url: https://github.com/Decibelnet/HAOS_Virtual_Audio_CD
@@ -26,6 +26,7 @@ options:
   read_diagnostics: false
   playback_priority: false
   ma_observe: false
+  ma_scheduling: false
   ma_url: ""
   ma_token: ""
   auto_metadata: false
@@ -45,6 +46,7 @@ schema:
   read_diagnostics: bool
   playback_priority: bool
   ma_observe: bool
+  ma_scheduling: bool
   ma_url: str
   ma_token: password
   auto_metadata: bool

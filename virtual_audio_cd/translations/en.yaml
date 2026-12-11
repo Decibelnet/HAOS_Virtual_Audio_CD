@@ -54,3 +54,6 @@ configuration:
   ma_token:
     name: MA access token
     description: Music Assistant access token for queue reads. Never included in observation logs.
+  ma_scheduling:
+    name: MA-informed scheduling (experimental)
+    description: Opt-in cross-track and initial preparation priority using MA queue state. Requires playback-aware scheduling, OpenSubsonic and Balanced or Secure mode. Disable to restore existing scheduling.

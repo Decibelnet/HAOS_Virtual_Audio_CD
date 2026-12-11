@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.3.0-dev.16 — Experimental MA-informed scheduling
+
+- Opt-in cross-track priority and provisional matching preparation request priority (Policy C).
+- Provisional preference expires after 15 seconds; ambiguous queues or unavailable MA fall back to existing policy.
+- Existing correction, cache and recovery window settings unchanged.
+
 ## 1.3.0-dev.15 — MA playback observation
 
 - Optional read-only MA WebSocket observer; logs proposed request preference only.

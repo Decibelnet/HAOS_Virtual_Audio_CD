@@ -477,7 +477,7 @@ def main():
     mode=options.get("reading_mode","fast")
     scheduler=options.get("scheduler","legacy")
     from drive_discovery import select
-    print(f"Virtual Audio CD 1.3.0-dev.15 — mode={mode}; paranoia_cache_sectors={options['paranoia_cache_sectors'] if mode!='fast' else 'ignored (Fast)'}")
+    print(f"Virtual Audio CD 1.3.0-dev.16 — mode={mode}; paranoia_cache_sectors={options['paranoia_cache_sectors'] if mode!='fast' else 'ignored (Fast)'}")
     configured=options.get("optical_device")
     device=select(configured)
     dynamic=options.get("dynamic_webdav",False) or options.get("presentation_protocol")=="opensubsonic"
@@ -526,9 +526,9 @@ def main():
         if not 1<=capacity<=128:
             raise ValueError("Cache size must be 1–128 MiB")
         import ma_observer
-        if options["ma_observe"] and protocol=="opensubsonic":
+        if (options["ma_observe"] or options["ma_scheduling"]) and protocol=="opensubsonic":
             try:
-                ma_observer.observer=ma_observer.Observer(options["ma_url"],options["ma_token"])
+                ma_observer.observer=ma_observer.Observer(options["ma_url"],options["ma_token"],scheduling=options["ma_scheduling"] and options["playback_priority"] and mode in ("balanced","secure"))
                 ma_observer.observer.start()
             except Exception as exc:
                 ma_observer.observer=None
